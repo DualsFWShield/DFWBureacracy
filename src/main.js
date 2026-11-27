@@ -29,6 +29,7 @@ async function bootstrapGame() {
     onInspectorPrompt: (pending) => uiController?.updateInspectorPrompt(pending),
     onChallengeUpdate: (challenge) => uiController?.updateChallengeBanner(challenge),
     onClauseUpdate: (clause) => uiController?.updateClauseBanner(clause),
+    onSectorUpdate: () => uiController?.updateHUD(),
     onEndingStart: () => uiController?.handleEndingStart(),
     onEndingRevealModal: () => uiController?.handleEndingRevealModal()
   });
@@ -87,10 +88,24 @@ async function bootstrapGame() {
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
 
-  // Keyboard shortcuts including Space hold-to-charge Seismic, X Reject, A Nova, D Career
+  let cheatSeq = '';
+  // Keyboard shortcuts including Space hold-to-charge Seismic, X Reject, A Nova, D Career, M BuyMode, H Info, Ctrl+Shift+K / F9 Cheat
   window.addEventListener('keydown', (ev) => {
     if (document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT') {
       return;
+    }
+    if ((ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === 'k') || ev.key === 'F9') {
+      ev.preventDefault();
+      uiController.toggleCheatModal();
+      return;
+    }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      cheatSeq = (cheatSeq + ev.key.toLowerCase()).slice(-5);
+      if (cheatSeq === 'cerfa') {
+        cheatSeq = '';
+        uiController.toggleCheatModal();
+        return;
+      }
     }
     if (simulation.endingAnim?.active && !uiController.hasBlockingModalOpen()) {
       if (ev.key === 'Escape') {
@@ -102,7 +117,11 @@ async function bootstrapGame() {
       if (!uiController.hasBlockingModalOpen() && simulation.cancelCharge()) {
         return;
       }
-      if (!uiController.el.modalCareer.classList.contains('hidden')) {
+      if (uiController.el.modalCheat && !uiController.el.modalCheat.classList.contains('hidden')) {
+        uiController.closeCheatModal();
+      } else if (uiController.el.posturePopover && !uiController.el.posturePopover.classList.contains('hidden')) {
+        uiController.closePosturePopover();
+      } else if (!uiController.el.modalCareer.classList.contains('hidden')) {
         uiController.closeCareerModal();
       } else if (!uiController.el.modalPause.classList.contains('hidden')) {
         uiController.closePauseModal();
@@ -145,6 +164,10 @@ async function bootstrapGame() {
       }
     } else if (ev.key.toLowerCase() === 'c') {
       uiController.toggleAutoBuy();
+    } else if (ev.key.toLowerCase() === 'm') {
+      uiController.cycleBuyMode();
+    } else if (ev.key.toLowerCase() === 'h' || ev.key === '?') {
+      uiController.toggleInfoMode();
     }
   });
 
@@ -172,7 +195,13 @@ async function bootstrapGame() {
     const dt = (now - lastTime) / 1000;
     lastTime = now;
 
-    simulation.update(dt);
+    const speed = simulation.cheatSpeedMult || 1;
+    const totalDt = Math.min(dt, 0.05) * speed;
+    const steps = Math.max(1, Math.ceil(totalDt / 0.05));
+    const stepDt = totalDt / steps;
+    for (let s = 0; s < steps; s += 1) {
+      simulation.update(stepDt);
+    }
     renderer.render();
 
     const stats = stateManager.computeStats();
@@ -182,7 +211,11 @@ async function bootstrapGame() {
       stateManager.buffs.feverTimer > 0,
       stats.autoArmsCount,
       simulation.paused,
-      stats.era.index
+      stats.era.index,
+      {
+        blackout: stateManager.buffs.blackoutTimer > 0,
+        bossActive: Boolean(simulation.paperJam?.isBoss)
+      }
     );
 
     hudAccumulator += dt;

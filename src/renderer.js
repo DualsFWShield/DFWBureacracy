@@ -140,6 +140,7 @@ export class GameRenderer {
     this.drawArchiveTowers(ctx);
     this.drawAnvil(ctx, stats, buffs);
     this.drawInkDecals(ctx);
+    this.drawHotZones(ctx);
     this.drawBarrierWalls(ctx, stats, halfW, halfH);
     this.drawArchitecturalForegroundProps(ctx, stats);
     this.drawVehicles(ctx);
@@ -147,6 +148,8 @@ export class GameRenderer {
     this.drawChainArcs(ctx);
     this.drawPaperJam(ctx);
     this.drawShockwaves(ctx);
+    this.drawSwipeTrail(ctx, buffs);
+    this.drawGoldenDrops(ctx);
     this.drawAutoArms(ctx, stats);
     this.drawMainStamp(ctx, stats, buffs);
     this.drawParticles(ctx);
@@ -155,10 +158,18 @@ export class GameRenderer {
 
     ctx.restore();
 
+    if (buffs.blackoutTimer > 0) {
+      this.drawBlackoutOverlay(ctx, stats, scale);
+    }
+
     this.drawScreenComboHud(ctx, stats, buffs, scale);
 
     if (buffs.feverTimer > 0 && !reduced) {
       this.drawFeverSpeedlines(ctx);
+    }
+
+    if (this.sim.eraTransition && !reduced) {
+      this.drawEraTransitionOverlay(ctx);
     }
 
     if (this.sim.endingAnim?.active) {
@@ -385,24 +396,40 @@ export class GameRenderer {
 
     // Era-specific floor architecture & live animated counter props
     if (eraIdx === 0) {
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.05)';
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.06)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let py = -halfH; py <= halfH; py += 96) {
+      for (let py = -halfH; py <= halfH; py += 72) {
         ctx.moveTo(-halfW, py + 24);
         ctx.lineTo(halfW, py + 24);
       }
       ctx.stroke();
-      ctx.fillStyle = 'rgba(120, 53, 15, 0.06)';
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.25)';
-      ctx.lineWidth = 1.6;
+      ctx.fillStyle = 'rgba(146, 64, 14, 0.08)';
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.34)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.roundRect(-stats.stampRadius * 1.05, -stats.stampRadius * 0.65, stats.stampRadius * 2.1, stats.stampRadius * 1.3, 12);
       ctx.fill();
       ctx.stroke();
+      for (const px of [-stats.stampRadius - 32, stats.stampRadius + 32]) {
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(px - 6, 12, 12, 9);
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.arc(px, 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (eraIdx === 1) {
-      ctx.fillStyle = 'rgba(51, 65, 85, 0.22)';
-      ctx.font = '800 10px "JetBrains Mono", monospace';
+      ctx.strokeStyle = 'rgba(30, 58, 95, 0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let d = -halfW; d <= halfW; d += 96) {
+        ctx.moveTo(d, -halfH);
+        ctx.lineTo(d + 80, halfH);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(30, 58, 95, 0.32)';
+      ctx.font = '800 11px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       [-92, 0, 92].forEach((off, idx) => {
         const lx = off * WALL_TX - 165 * WALL_NX;
@@ -414,19 +441,23 @@ export class GameRenderer {
         ctx.restore();
       });
     } else if (eraIdx === 2) {
-      const spot = ctx.createRadialGradient(0, 0, 10, 0, 0, stats.stampRadius * 1.9);
-      spot.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-      spot.addColorStop(1, 'rgba(244, 245, 248, 0)');
+      const spot = ctx.createRadialGradient(0, 0, 10, 0, 0, stats.stampRadius * 2.1);
+      spot.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
+      spot.addColorStop(1, 'rgba(228, 231, 239, 0)');
       ctx.fillStyle = spot;
       ctx.beginPath();
-      ctx.arc(0, 0, stats.stampRadius * 1.9, 0, Math.PI * 2);
+      ctx.arc(0, 0, stats.stampRadius * 2.1, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(10, 10, 10, 0.14)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(159, 18, 57, 0.22)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(0, 0, stats.stampRadius + 14, 0, Math.PI * 2);
+      ctx.arc(0, 0, stats.stampRadius + 16, 0, Math.PI * 2);
       ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = 'rgba(159, 18, 57, 0.16)';
+        ctx.fillRect(side * (outerRing + 28) - 8, -32, 16, 64);
+      }
     } else if (eraIdx === 3) {
       ctx.strokeStyle = 'rgba(30, 58, 138, 0.12)';
       ctx.lineWidth = 1.4;
@@ -1278,18 +1309,18 @@ export class GameRenderer {
     const badActors = [];
     for (let i = 0; i < list.length; i += 1) {
       const ent = list[i];
-      if (ent.archetype === 'fraudster' || ent.archetype === 'impostor') {
+      if (ent.archetype === 'fraudster' || ent.archetype === 'impostor' || ent.archetype === 'saboteur') {
         badActors.push(ent);
       } else {
-        this.drawSingleEntity(ctx, ent, eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails);
+        this.drawSingleEntity(ctx, ent, eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails, stats);
       }
     }
     for (let i = 0; i < badActors.length; i += 1) {
-      this.drawSingleEntity(ctx, badActors[i], eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails);
+      this.drawSingleEntity(ctx, badActors[i], eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails, stats);
     }
   }
 
-  drawSingleEntity(ctx, ent, eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails = false) {
+  drawSingleEntity(ctx, ent, eraIdx, feverActive, isCharging, stampPos, chargeRadSq, skipDetails = false, stats = null) {
     ctx.save();
     const stride = ent.state === 'flying' || ent.state === 'rejected' ? 0 : Math.sin(ent.walkPhase) * 2.4;
     const bob = Math.abs(stride);
@@ -1466,6 +1497,105 @@ export class GameRenderer {
         ctx.fillStyle = '#e11d48';
         ctx.fillRect(-3 + p * 4, -7, 2.5, 2.5);
       }
+    } else if (ent.archetype === 'diplomat') {
+      const auraR = stats?.diplomatAuraRadius || 115;
+      if (ent.auraCooldown <= 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.34)';
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.06)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(0, -6, auraR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#1d4ed8';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.roundRect(-4.5, -10, 9, 11, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -14, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-7.5, -5, 4, 4);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.font = '800 8px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`×${(stats?.diplomatAuraMult || 3).toFixed(1).replace('.0', '')}`, 0, -21);
+    } else if (ent.archetype === 'chain_courier') {
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, -6, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#9333ea';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-4, -9.5, 8, 10.5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -13, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(1, -24);
+      ctx.lineTo(-3, -18);
+      ctx.lineTo(0, -18);
+      ctx.lineTo(-1, -13);
+      ctx.lineTo(3, -19);
+      ctx.lineTo(0, -19);
+      ctx.closePath();
+      ctx.fill();
+    } else if (ent.archetype === 'saboteur') {
+      const ratio = Math.max(0, (ent.fuseTimer || 0) / (ent.fuseMax || 4.5));
+      ctx.strokeStyle = ratio < 0.36 ? '#ef4444' : '#f97316';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, -6, 14, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio);
+      ctx.stroke();
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-4.2, -9, 8.4, 10, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -13, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = this.sim.time % 0.2 < 0.1 ? '#fef08a' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(4.5, -18, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (ent.archetype === 'splitter') {
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.28)';
+      ctx.fillRect(-6, -10, 6, 9);
+      ctx.fillRect(1, -10, 6, 9);
+      ctx.fillStyle = '#0891b2';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(-3, -13, 3, 0, Math.PI * 2);
+      ctx.arc(3.5, -13, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (ent.archetype === 'mini_clone') {
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, -6, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     } else if (ent.archetype === 'mega') {
       ctx.fillStyle = '#0a0a0a';
       ctx.fillRect(-6, -15, 12, 16);
@@ -1792,6 +1922,13 @@ export class GameRenderer {
         ctx.stroke();
         ctx.restore();
       }
+    } else if (buffs.incandescentTimer > 0 || buffs.heatGauge > 15) {
+      const heatRatio = buffs.incandescentTimer > 0 ? buffs.incandescentTimer / 7 : (buffs.heatGauge || 0) / 100;
+      ctx.strokeStyle = buffs.incandescentTimer > 0 ? '#f97316' : 'rgba(225, 29, 72, 0.45)';
+      ctx.lineWidth = buffs.incandescentTimer > 0 ? 3.2 : 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, stats.stampRadius * 0.62, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, heatRatio));
+      ctx.stroke();
     }
 
     const hoverZ = isCharging ? 34 + chargeProgress * 18 : 24 * (1 - slam);
@@ -2079,6 +2216,108 @@ export class GameRenderer {
       ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  drawHotZones(ctx) {
+    for (const hz of this.sim.hotZones) {
+      const alpha = Math.min(1, hz.life / Math.min(1.2, hz.maxLife));
+      const pulse = 1 + Math.sin(this.sim.time * 12) * 0.06;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, hz.radius * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawSwipeTrail(ctx, buffs) {
+    const pts = this.sim.swipeTrail;
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = buffs.incandescentTimer > 0 ? '#f97316' : '#e11d48';
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      ctx.globalAlpha = Math.max(0, b.life / b.maxLife) * 0.72;
+      ctx.lineWidth = Math.max(2, (i / pts.length) * 10);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawGoldenDrops(ctx) {
+    for (const d of this.sim.goldenDrops) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.2;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -14, 11, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-10, -14);
+      ctx.lineTo(-2, -3);
+      ctx.moveTo(10, -14);
+      ctx.lineTo(2, -3);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', 0, 0.5);
+      ctx.restore();
+    }
+  }
+
+  drawBlackoutOverlay(ctx, stats, scale) {
+    const sx = this.originX + this.sim.stampPos.x * scale;
+    const sy = this.originY + this.sim.stampPos.y * scale;
+    const beamR = Math.max(125, stats.stampRadius * 1.9 * scale);
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+    const grad = ctx.createRadialGradient(sx, sy, beamR * 0.35, sx, sy, beamR * 1.45);
+    grad.addColorStop(0, 'rgba(8, 12, 22, 0)');
+    grad.addColorStop(0.55, 'rgba(8, 12, 22, 0.35)');
+    grad.addColorStop(1, 'rgba(8, 12, 22, 0.74)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.restore();
+  }
+
+  drawEraTransitionOverlay(ctx) {
+    const tr = this.sim.eraTransition;
+    if (!tr) return;
+    const p = tr.t / tr.duration;
+    const alpha = p < 0.2 ? p / 0.2 : p > 0.75 ? (1 - p) / 0.25 : 1;
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.strokeStyle = tr.accentColor || '#0a0a0a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(this.originX, this.originY, Math.min(this.width, this.height) * (0.1 + p * 0.75), 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 }

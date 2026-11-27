@@ -16,10 +16,11 @@
       "shortName": "Mairie",
       "mult": 1,
       "vehicle": "Navette",
-      "bgTint": "#fbf8f2",
-      "gridColor": "rgba(120, 53, 15, 0.055)",
-      "accentWall": "#78350f",
-      "stampMaterial": "wood"
+      "bgTint": "#f6ede0",
+      "gridColor": "rgba(146, 64, 14, 0.08)",
+      "accentWall": "#92400e",
+      "stampMaterial": "wood",
+      "unlockHint": "Guichet de quartier · Tampon bois"
     },
     {
       "id": "prefecture",
@@ -29,10 +30,11 @@
       "shortName": "Préfecture",
       "mult": 2.5,
       "vehicle": "Bus Urbain",
-      "bgTint": "#ffffff",
-      "gridColor": "rgba(15, 23, 42, 0.05)",
-      "accentWall": "#334155",
-      "stampMaterial": "steel"
+      "bgTint": "#eaf1f8",
+      "gridColor": "rgba(30, 58, 95, 0.075)",
+      "accentWall": "#1e3a5f",
+      "stampMaterial": "steel",
+      "unlockHint": "Bus Urbain · Faux VIP, Blindés & Clônes · Thème Funk"
     },
     {
       "id": "ministere",
@@ -42,10 +44,11 @@
       "shortName": "Ministère",
       "mult": 8,
       "vehicle": "Bus Articulé",
-      "bgTint": "#f4f5f8",
-      "gridColor": "rgba(10, 10, 10, 0.055)",
-      "accentWall": "#0a0a0a",
-      "stampMaterial": "hydraulic"
+      "bgTint": "#e4e7ef",
+      "gridColor": "rgba(159, 18, 57, 0.075)",
+      "accentWall": "#9f1239",
+      "stampMaterial": "hydraulic",
+      "unlockHint": "Tubes pneumatiques · Saboteurs & Diplomates · Thème Électro"
     },
     {
       "id": "continental",
@@ -55,10 +58,11 @@
       "shortName": "Continental",
       "mult": 30,
       "vehicle": "Train Express",
-      "bgTint": "#eef2f7",
-      "gridColor": "rgba(30, 58, 138, 0.065)",
-      "accentWall": "#1e3a8a",
-      "stampMaterial": "prism"
+      "bgTint": "#dde8fb",
+      "gridColor": "rgba(29, 78, 216, 0.09)",
+      "accentWall": "#1d4ed8",
+      "stampMaterial": "prism",
+      "unlockHint": "Train Express · Passeurs en Chaîne & Panne · Thème Synthwave"
     },
     {
       "id": "planetaire",
@@ -68,10 +72,11 @@
       "shortName": "Planétaire",
       "mult": 120,
       "vehicle": "Cargo Orbital",
-      "bgTint": "#faf7ee",
-      "gridColor": "rgba(180, 83, 9, 0.075)",
+      "bgTint": "#fbf1d6",
+      "gridColor": "rgba(180, 83, 9, 0.095)",
       "accentWall": "#b45309",
-      "stampMaterial": "imperial"
+      "stampMaterial": "imperial",
+      "unlockHint": "Cargo Orbital · Boss Méga-Audit Ω · Symphonie Cosmique"
     }
   ],
   "postures": [
@@ -79,19 +84,25 @@
       "id": "standard",
       "name": "Standard",
       "tag": "Équilibré",
-      "desc": "Aucun malus · gestion polyvalente"
+      "desc": "Aucun malus · gestion polyvalente",
+      "bonus": "100 % cadence, combo et précision sans compromis",
+      "malus": "Aucun malus"
     },
     {
       "id": "turbo",
       "name": "Turbo",
       "tag": "Cadence",
-      "desc": "Flux +40 % · Auto +30 % · Tapis +35 % · Combo -20 % durée"
+      "desc": "Flux +40 % · Auto +30 % · Tapis +35 % · Combo -20 % durée",
+      "bonus": "Flux citoyens +40 % · Bras auto +30 % · Tapis +35 %",
+      "malus": "Durée du combo réduite de 20 %"
     },
     {
       "id": "audit",
       "name": "Audit",
       "tag": "Précision",
-      "desc": "Valeur +45 % · Crit +12 % · Prime fraude ×2 · Auto -25 %"
+      "desc": "Valeur +45 % · Crit +12 % · Prime fraude ×2 · Auto -25 %",
+      "bonus": "Valeur +45 % · Critique +12 % · Prime fraude ×2",
+      "malus": "Cadence des bras auto -25 %"
     }
   ],
   "runUpgrades": [
@@ -399,25 +410,67 @@
       "id": "equilibre",
       "name": "Cabinet Équilibré",
       "tag": "Polyvalent",
-      "desc": "Aucun compromis · polyvalence complète."
+      "desc": "Aucun compromis · polyvalence complète.",
+      "bonus": "100 % manuel, bras auto et afflux de foule",
+      "malus": "Aucun malus"
     },
     {
       "id": "marteau",
       "name": "Marteau-Pilon",
       "tag": "Manuel",
-      "desc": "Sismique -35 % charge, rayon ×1,2, manuel +30 % · Auto -20 % cadence."
+      "desc": "Sismique -35 % charge, rayon ×1,2, manuel +30 % · Auto -20 % cadence.",
+      "bonus": "Sismique -35 % charge, rayon ×1,2, clics +30 %",
+      "malus": "Bras automatiques -20 % cadence"
     },
     {
       "id": "brigade",
       "name": "Brigade d'Audit",
       "tag": "Vigilance",
-      "desc": "Bras #1 détecteur doré, Nova sans scandale, fraude ×2,2, +1 Sceau / 2 rejets · Afflux -15 %."
+      "desc": "Bras #1 détecteur doré, Nova sans scandale, fraude ×2,2, +1 Sceau / 2 rejets · Afflux -15 %.",
+      "bonus": "Détecteur doré, Nova propre, fraude ×2,2, +1 Sceau / 2 rejets",
+      "malus": "Afflux naturel de citoyens -15 %"
     },
     {
       "id": "usine",
       "name": "Usine Spécialisée",
       "tag": "4 Bras",
-      "desc": "Bras spécialisés (Or VIP, Noir Turbo +35 %, Rouge Crit +30 %, Bleu Ricochet +1) · Manuel -15 %."
+      "desc": "Bras spécialisés (Or VIP, Noir Turbo +35 %, Rouge Crit +30 %, Bleu Ricochet +1) · Manuel -15 %.",
+      "bonus": "Bras auto +15 % vitesse & 4 rôles dédiés (VIP/Turbo/Crit/Ricochet)",
+      "malus": "Valeur des clics manuels -15 %"
+    }
+  ],
+  "mandates": [
+    {
+      "id": "classique",
+      "name": "Mandat Classique",
+      "badge": "Standard",
+      "sealsMult": 1,
+      "valueMult": 1,
+      "desc": "Règles standards · objectif galactique adapté."
+    },
+    {
+      "id": "urgence",
+      "name": "État d'Urgence",
+      "badge": "Sceaux ×1,6",
+      "sealsMult": 1.6,
+      "valueMult": 1.5,
+      "desc": "Citoyens +45 % vitesse, événements ×1,8 · Sceaux ×1,6 & Gains ×1,5."
+    },
+    {
+      "id": "audit_strict",
+      "name": "Audit Impitoyable",
+      "badge": "Sceaux ×2",
+      "sealsMult": 2.0,
+      "valueMult": 1.25,
+      "desc": "Fraudeurs & Saboteurs ×2,5, Détecteur Auto coupé · Sceaux ×2 & Fraude ×3."
+    },
+    {
+      "id": "titan",
+      "name": "Protocole Titan",
+      "badge": "Sismique ×4",
+      "sealsMult": 1.75,
+      "valueMult": 1.2,
+      "desc": "Clics simples -40 % · Frappes Sismiques ×4 & Zones Chaudes ×2."
     }
   ],
   "metaColumns": [
@@ -446,6 +499,8 @@
         { "id": "aspiration_gloups", "icon": "vortex", "name": "Vortex administratif", "baseCost": 55, "costGrowth": 2.2, "maxLevel": 4, "requiresColLevels": 2 },
         { "id": "onde_titan", "icon": "expand", "name": "Onde sismique Titan", "baseCost": 70, "costGrowth": 2.15, "maxLevel": 5, "requiresColLevels": 4 },
         { "id": "cadence_eternelle", "icon": "zap", "name": "Fureur du Cachet", "baseCost": 130, "costGrowth": 2.3, "maxLevel": 5, "requiresReforms": 2, "requiresColLevels": 6 },
+        { "id": "encre_incandescente", "icon": "flame", "name": "Encre Incandescente", "baseCost": 110, "costGrowth": 2.25, "maxLevel": 4, "requiresColLevels": 4 },
+        { "id": "relais_chaine", "icon": "zap", "name": "Relais en Chaîne", "baseCost": 175, "costGrowth": 2.35, "maxLevel": 4, "requiresEra": 2, "requiresColLevels": 6 },
         { "id": "frappe_quantique", "icon": "nova", "name": "Double Résonance", "baseCost": 420, "costGrowth": 2.7, "maxLevel": 4, "requiresEra": 3, "requiresColLevels": 9 }
       ]
     },
@@ -459,6 +514,7 @@
         { "id": "permis_agrandissement", "icon": "maximize", "name": "Permis d'agrandissement", "baseCost": 45, "costGrowth": 2.25, "maxLevel": 5 },
         { "id": "projet_planetaire", "icon": "globe", "name": "Décret planétaire", "baseCost": 160, "costGrowth": 3.0, "maxLevel": 5, "requiresColLevels": 3 },
         { "id": "douane_turbo", "icon": "truck", "name": "Douane Express", "baseCost": 85, "costGrowth": 2.15, "maxLevel": 5, "requiresColLevels": 4 },
+        { "id": "immunite_diplomatique", "icon": "shield", "name": "Protocole Diplomatique", "baseCost": 140, "costGrowth": 2.3, "maxLevel": 4, "requiresEra": 2, "requiresColLevels": 5 },
         { "id": "bureaux_satellites", "icon": "globe", "name": "Bureaux Satellites", "baseCost": 210, "costGrowth": 2.5, "maxLevel": 5, "requiresEra": 2, "requiresColLevels": 6 },
         { "id": "singularite_cerfa", "icon": "crown", "name": "Singularité Cerfa", "baseCost": 900, "costGrowth": 3.4, "maxLevel": 4, "requiresEra": 4, "requiresColLevels": 10 }
       ]
@@ -474,6 +530,7 @@
         { "id": "relance_decret", "icon": "refresh", "name": "Relance de décret", "baseCost": 40, "costGrowth": 2.4, "maxLevel": 3, "requiresColLevels": 2 },
         { "id": "double_majeur", "icon": "crown", "name": "Sceau d'Honneur", "baseCost": 90, "costGrowth": 2.4, "maxLevel": 4, "requiresReforms": 2, "requiresColLevels": 3 },
         { "id": "audit_automatique", "icon": "shield", "name": "Détecteur Automatique", "baseCost": 190, "costGrowth": 2.6, "maxLevel": 3, "requiresEra": 2, "requiresColLevels": 5 },
+        { "id": "contrats_galactiques", "icon": "rocket", "name": "Contrats Galactiques", "baseCost": 320, "costGrowth": 2.45, "maxLevel": 5, "requiresEra": 3, "requiresReforms": 3 },
         { "id": "banque_sceaux", "icon": "seal", "name": "Trésor Impérial", "baseCost": 450, "costGrowth": 2.8, "maxLevel": 5, "requiresEra": 3, "requiresColLevels": 8 },
         { "id": "surcharge_imperiale", "icon": "crown", "name": "Surcharge Impériale", "baseCost": 250, "costGrowth": 1.42, "maxLevel": 999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 4 }
       ]
@@ -513,13 +570,19 @@
     { "id": "synergy_3", "icon": "sparkle", "name": "Architecte des Synergies", "desc": "Activer 3 Synergies de Décrets simultanément", "metric": "activeSynergies", "target": 3, "bonusSeals": 45 },
     { "id": "ascension_1", "icon": "rocket", "name": "Nouvel Horizon", "desc": "Lancer une 1re Ascension Planétaire", "metric": "ascensionLevel", "target": 1, "bonusSeals": 60 },
     { "id": "ascension_3", "icon": "crown", "name": "Maître des Cycles", "desc": "Atteindre le Cycle IV · Régime Impérial", "metric": "ascensionLevel", "target": 3, "bonusSeals": 120 },
-    { "id": "surcharge_5", "icon": "crown", "name": "Surcharge Absolue", "desc": "Monter Surcharge Impériale au niveau 5", "metric": "surchargeLevel", "target": 5, "bonusSeals": 80 }
+    { "id": "surcharge_5", "icon": "crown", "name": "Surcharge Absolue", "desc": "Monter Surcharge Impériale au niveau 5", "metric": "surchargeLevel", "target": 5, "bonusSeals": 80 },
+    { "id": "defuse_3", "icon": "shield", "name": "Démineur d'État", "desc": "Désamorcer 3 Saboteurs juste avant l'explosion", "metric": "saboteursDefused", "target": 3, "bonusSeals": 25 },
+    { "id": "chain_10", "icon": "zap", "name": "Haute Tension", "desc": "Déclencher 10 Passeurs en Chaîne", "metric": "chainTriggers", "target": 10, "bonusSeals": 25 },
+    { "id": "blackout_1", "icon": "flame", "name": "Veilleur de Nuit", "desc": "Survivre à 1 Panne de Courant", "metric": "blackoutsSurvived", "target": 1, "bonusSeals": 20 },
+    { "id": "sector_3", "icon": "rocket", "name": "Conquérant Galactique", "desc": "Conquérir 3 Secteurs en Mode Infini", "metric": "infiniteSector", "target": 3, "bonusSeals": 50 }
   ],
   "randomEvents": {
     "golden_courier": { "name": "Coursier Doré", "description": "Gains ×3 pendant 12 s + jackpot." },
     "rush_hour": { "name": "Heure de pointe", "description": "Afflux +300 % pendant 18 s." },
     "paper_jam": { "name": "Bourrage Cerfa-9999", "description": "Pile géante à pulvériser en plein centre." },
     "inspector": { "name": "Inspecteur Ministériel", "description": "Audit surprise : défi ou pot-de-vin." },
-    "strike": { "name": "Manifestation éclair", "description": "Valeur ×2,2 pendant 15 s." }
+    "strike": { "name": "Manifestation éclair", "description": "Valeur ×2,2 pendant 15 s." },
+    "blackout": { "name": "Panne de Courant", "description": "Projecteur nocturne · clics manuels ×5, auto -50 % (12 s)." },
+    "golden_rain": { "name": "Pluie Dorée", "description": "Sceaux parachutés à capturer au vol (12 s)." }
   }
 }

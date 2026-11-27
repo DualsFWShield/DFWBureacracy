@@ -91,6 +91,15 @@ export class GameSimulation {
     this.priorityLane = null;
     this.priorityLaneTimer = 9;
 
+    this.hotZones = [];
+    this.goldenDrops = [];
+    this.swipeTrail = [];
+    this.eraTransition = null;
+    this.cheatSpeedMult = 1;
+    this.cheatNoFraudPenalty = false;
+    this.infiniteSectorMutator = null;
+    this.goldenRainSpawnTimer = 0;
+
     this.initArchiveSlots();
   }
 
@@ -194,6 +203,11 @@ export class GameSimulation {
     this.particles = [];
     this.floatingTexts = [];
     this.pendingEchoes = [];
+    this.hotZones = [];
+    this.goldenDrops = [];
+    this.swipeTrail = [];
+    this.eraTransition = null;
+    this.goldenRainSpawnTimer = 0;
     this.clearSpatialGrid();
     this.paperJam = null;
     this.inspectorPending = null;
@@ -312,22 +326,48 @@ export class GameSimulation {
       archetype = 'vip';
     } else if (!forceNormal && (mega || (this.sm.getMetaLevel('projet_planetaire') > 0 && Math.random() < 0.08))) {
       archetype = 'mega';
-    } else if (!forceNormal && runEntries >= 25 && this.queuedFraudCount < 3 && Math.random() < 0.058 * (stats.ascensionDirective?.fraudRateMult || 1)) {
-      archetype = stats.era.index >= 1 && Math.random() < 0.28 ? 'impostor' : 'fraudster';
+    } else if (
+      !forceNormal &&
+      runEntries >= 25 &&
+      this.queuedFraudCount < 3 &&
+      Math.random() < 0.058 * (stats.ascensionDirective?.fraudRateMult || 1) * (stats.mandateFraudRateMult || 1)
+    ) {
+      if (stats.era.index >= 2 && Math.random() < (this.infiniteSectorMutator === 'saboteur_wave' ? 0.55 : 0.25)) {
+        archetype = 'saboteur';
+      } else {
+        archetype = stats.era.index >= 1 && Math.random() < 0.28 ? 'impostor' : 'fraudster';
+      }
+    } else if (!forceNormal && stats.era.index >= 1 && runEntries >= 35 && Math.random() < 0.045) {
+      archetype = 'splitter';
+    } else if (
+      !forceNormal &&
+      (stats.era.index >= 1 || this.infiniteSectorMutator === 'diplomat_summit') &&
+      Math.random() < 0.035 + (this.sm.getMetaLevel('immunite_diplomatique') || 0) * 0.01
+    ) {
+      archetype = 'diplomat';
+    } else if (
+      !forceNormal &&
+      (stats.era.index >= 2 || this.sm.getMetaLevel('relais_chaine') > 0 || this.infiniteSectorMutator === 'chain_surge') &&
+      Math.random() < 0.045 + (stats.chainSpawnBonus || 0)
+    ) {
+      archetype = 'chain_courier';
     } else if (!forceNormal && runEntries >= 15 && Math.random() < 0.075) {
       archetype = 'urgent';
     } else if (!forceNormal && stats.era.index >= 1 && Math.random() < Math.min(0.14, 0.065 + (this.sm.state.ascensionLevel || 0) * 0.02)) {
       archetype = 'armored';
     }
 
-    const isBadActor = archetype === 'fraudster' || archetype === 'impostor';
-    if (
-      (this.entities.length >= SOFT_MAX_ACTIVE_ENTITIES || this.waitingVisualCount >= 115) &&
-      archetype !== 'golden' &&
-      !isBadActor &&
-      archetype !== 'vip' &&
-      archetype !== 'armored'
-    ) {
+    const isBadActor = archetype === 'fraudster' || archetype === 'impostor' || archetype === 'saboteur';
+    const isSpecialActor =
+      archetype === 'golden' ||
+      isBadActor ||
+      archetype === 'vip' ||
+      archetype === 'armored' ||
+      archetype === 'diplomat' ||
+      archetype === 'chain_courier' ||
+      archetype === 'splitter' ||
+      archetype === 'mini_clone';
+    if ((this.entities.length >= SOFT_MAX_ACTIVE_ENTITIES || this.waitingVisualCount >= 115) && !isSpecialActor) {
       const addUnits = archetype === 'mega' ? 10 : 1;
       for (let i = this.entities.length - 1; i >= 0; i -= 1) {
         const target = this.entities[i];
@@ -370,12 +410,14 @@ export class GameSimulation {
       radius:
         archetype === 'golden'
           ? 10
-          : archetype === 'armored'
+          : archetype === 'armored' || archetype === 'diplomat'
           ? 9.5
           : archetype === 'mega'
           ? 11
-          : archetype === 'vip' || archetype === 'impostor'
+          : archetype === 'vip' || archetype === 'impostor' || archetype === 'saboteur' || archetype === 'chain_courier'
           ? 8.5
+          : archetype === 'mini_clone'
+          ? 5.5
           : 7,
       state: 'waiting',
       archetype,
@@ -383,6 +425,9 @@ export class GameSimulation {
       maxHp: archetype === 'armored' ? 2 + Math.min(2, Math.floor((this.sm.state.ascensionLevel || 0) / 2)) : 1,
       urgentTimer: archetype === 'urgent' ? 6.0 : 0,
       urgentMax: 6.0,
+      fuseTimer: archetype === 'saboteur' ? 4.5 : 0,
+      fuseMax: 4.5,
+      auraCooldown: 0,
       batchWeight: 1,
       isBusPassenger,
       isProtester: this.sm.buffs.strikeTimer > 0 && archetype === 'citizen',
@@ -439,6 +484,14 @@ export class GameSimulation {
       this.holdTime = 0;
       this.hasStampedOnPress = true;
       this.triggerManualStamp(target.x, target.y, { isSeismic: false, isEcho: false });
+    }
+    if (this.isSwiping) {
+      const buffs = this.sm.buffs;
+      buffs.swipeMomentum = Math.min(2.5, (buffs.swipeMomentum || 0) + 0.06);
+      buffs.swipeDecayTimer = 0.9;
+      this.swipeTrail.push({ x: target.x, y: target.y, life: 0.35, maxLife: 0.35 });
+      if (this.swipeTrail.length > 22) this.swipeTrail.shift();
+      this.collectGoldenDropsAt(target.x, target.y, 44);
     }
   }
 
@@ -511,7 +564,12 @@ export class GameSimulation {
     let best = null;
     let bestDist = radius;
     for (const ent of this.entities) {
-      if (ent.state !== 'waiting' || (ent.archetype !== 'fraudster' && ent.archetype !== 'impostor')) continue;
+      if (
+        ent.state !== 'waiting' ||
+        (ent.archetype !== 'fraudster' && ent.archetype !== 'impostor' && ent.archetype !== 'saboteur')
+      ) {
+        continue;
+      }
       const d = Math.hypot(ent.x - worldX, ent.y - worldY);
       if (d <= bestDist) {
         bestDist = d;
@@ -642,6 +700,30 @@ export class GameSimulation {
     this.recordCurrencySample(currency);
     this.processProgressHooks(res);
 
+    if (this.sm.state.onboardingStep === 0 && this.sm.state.runEntries >= 5) {
+      this.sm.state.onboardingStep = 1;
+    }
+
+    if (this.sm.state.infiniteMode && validatedUnits > 0) {
+      const sectorRes = this.sm.advanceInfiniteSector(validatedUnits);
+      if (sectorRes?.cleared) {
+        const mutators = ['saboteur_wave', 'chain_surge', 'diplomat_summit', 'blackout_blitz', 'golden_storm'];
+        const nextMut = mutators[sectorRes.sector % mutators.length];
+        this.infiniteSectorMutator = nextMut;
+        this.sound.playSectorClear();
+        this.addFloatingText(0, -64, `SECTEUR #${sectorRes.sector} CONQUIS ! +${sectorRes.sealsGained} Sceaux`, '#d97706', 1.32);
+        this.callbacks.onToast?.(`Secteur Galactique #${sectorRes.sector} conquis ! +${sectorRes.sealsGained} Sceaux !`, 'red');
+        if (sectorRes.sector % 3 === 0 && !this.paperJam) {
+          this.cheatTriggerEvent('mega_boss');
+        } else if (nextMut === 'blackout_blitz') {
+          this.cheatTriggerEvent('blackout');
+        } else if (nextMut === 'golden_storm') {
+          this.cheatTriggerEvent('golden_rain');
+        }
+        this.callbacks.onSectorUpdate?.();
+      }
+    }
+
     if (goldenHit) {
       buffs.goldenInkTimer = 12 * stats.eventDurationMult;
       if (this.sm.hasSynergy('syn_mediatique')) {
@@ -669,7 +751,7 @@ export class GameSimulation {
     for (const ent of this.entities) {
       const isBad = autoOnlyOrdinary
         ? ent.archetype === 'fraudster'
-        : ent.archetype === 'fraudster' || ent.archetype === 'impostor';
+        : ent.archetype === 'fraudster' || ent.archetype === 'impostor' || ent.archetype === 'saboteur';
       if (ent.state !== 'waiting' || !isBad) continue;
       anyBadWaiting = true;
       if (worldX !== null) {
@@ -700,6 +782,8 @@ export class GameSimulation {
     const buffs = this.sm.buffs;
     const chasseurLvl = this.sm.getDecreeLevel('chasseur_fraude');
     const isImpostor = best.archetype === 'impostor';
+    const isSaboteur = best.archetype === 'saboteur';
+    const isDefuseJackpot = isSaboteur && best.fuseTimer <= 1.6;
 
     best.state = 'rejected';
     best.vx = -WALL_NX * 265 + (Math.random() - 0.5) * 90;
@@ -709,7 +793,12 @@ export class GameSimulation {
 
     buffs.auditStreak = Math.min(5, buffs.auditStreak + 1);
     const impostorSealMult = stats.ascensionDirective?.impostorSealMult || 1;
-    let directSeals = (isImpostor ? 2 * impostorSealMult : 0) + chasseurLvl;
+    let directSeals = (isImpostor ? 2 * impostorSealMult : 0) + (isDefuseJackpot ? 5 : 0) + chasseurLvl;
+    if (isDefuseJackpot) {
+      buffs.novaCooldownLeft = 0;
+      this.sm.state.statsTracker.saboteursDefused += 1;
+      this.sound.playDefuseJackpot();
+    }
     if (this.sm.state.doctrine === 'brigade') {
       buffs.rejectSealCounter += 1;
       if (buffs.rejectSealCounter % 2 === 0) directSeals += 1;
@@ -741,13 +830,13 @@ export class GameSimulation {
     }
 
     const updatedStats = this.sm.computeStats();
-    const baseMult = isImpostor ? 28 : 14;
+    const baseMult = isImpostor ? 28 : isSaboteur ? 24 : 14;
     const bounty = Math.ceil(updatedStats.baseEntityValue * baseMult * updatedStats.fraudBountyMult * (1 + chasseurLvl));
 
     this.sm.state.statsTracker.fraudstersCaught += 1;
     if (directSeals > 0) this.sm.state.seals += directSeals;
-    if (this.sm.state.onboardingStep === 2) {
-      this.sm.state.onboardingStep = 3;
+    if (this.sm.state.onboardingStep === 3) {
+      this.sm.state.onboardingStep = 4;
     }
 
     this.addInkDecal(best.x, best.y, 24, true, 'REFUSÉ');
@@ -756,9 +845,11 @@ export class GameSimulation {
     this.addFloatingText(
       best.x,
       best.y - 44,
-      `${isImpostor ? 'FAUX VIP REFUSÉ' : 'FRAUDE REFUSÉE'} +${formatNumber(bounty, true)}${
-        directSeals > 0 ? ` · +${directSeals} Sceau${directSeals > 1 ? 'x' : ''}` : ''
-      }`,
+      isDefuseJackpot
+        ? `DÉSAMORÇAGE PARFAIT ! +5 Sceaux & NOVA`
+        : `${isImpostor ? 'FAUX VIP REFUSÉ' : isSaboteur ? 'SABOTEUR STOPPÉ' : 'FRAUDE REFUSÉE'} +${formatNumber(bounty, true)}${
+            directSeals > 0 ? ` · +${directSeals} Sceau${directSeals > 1 ? 'x' : ''}` : ''
+          }`,
       '#d97706',
       1.18
     );
@@ -925,7 +1016,7 @@ export class GameSimulation {
         this.checkDailyProgress('perfects', 1);
       }
 
-      if (this.sm.state.onboardingStep === 0) {
+      if (this.sm.state.onboardingStep === 0 && this.sm.state.runEntries >= 5) {
         this.sm.state.onboardingStep = 1;
       }
       if (isSeismic) {
@@ -933,6 +1024,7 @@ export class GameSimulation {
         this.checkDailyProgress('seismic', 1);
         if (this.sm.state.onboardingStep === 2) {
           this.sm.state.onboardingStep = 3;
+          this.spawnCitizen(-20, 40, { archetypeOverride: 'fraudster', statsOverride: stats });
         }
       }
 
@@ -975,8 +1067,29 @@ export class GameSimulation {
     }
 
     const hitRadius = isSeismic ? stats.stampRadius * 1.9 * stats.seismicRadiusMult : stats.stampRadius;
+    this.collectGoldenDropsAt(x, y, hitRadius + 24);
     if (this.paperJam && Math.hypot(x - this.paperJam.x, y - this.paperJam.y) < hitRadius + 48) {
       this.hitPaperJam(isSeismic ? 4 : 1, true);
+    }
+
+    if (!isEcho) {
+      buffs.heatGauge = Math.min(100, (buffs.heatGauge || 0) + 10 * (stats.heatGainMult || 1));
+      if (buffs.heatGauge >= 100 && buffs.incandescentTimer <= 0) {
+        buffs.heatGauge = 0;
+        buffs.incandescentTimer = 7;
+        this.addFloatingText(0, -66, 'ENCRE INCANDESCENTE !', '#e11d48', 1.28);
+        this.sound.playFeverStart();
+      }
+      if (buffs.incandescentTimer > 0 && this.hotZones.length < 6) {
+        this.hotZones.push({
+          x,
+          y,
+          radius: stats.hotZoneRadius || 38,
+          life: stats.hotZoneDuration || 4.5,
+          maxLife: stats.hotZoneDuration || 4.5,
+          tickTimer: 0.1
+        });
+      }
     }
 
     if (!isEcho) {
@@ -1066,13 +1179,26 @@ export class GameSimulation {
 
     const hitList = [];
     let crushedFraudType = null;
+    let diplomatBoost = 1;
+    let diplomatHit = false;
 
     for (const ent of this.entities) {
       if (ent.state !== 'waiting') continue;
-      const isBad = ent.archetype === 'fraudster' || ent.archetype === 'impostor';
+      if (ent.archetype === 'diplomat') {
+        const dDip = Math.hypot(ent.x - x, ent.y - y);
+        if (isManual && dDip < 22) {
+          ent.auraCooldown = 3.5;
+          diplomatHit = true;
+        } else if (ent.auraCooldown <= 0 && dDip <= (stats.diplomatAuraRadius || 115)) {
+          diplomatBoost = Math.max(diplomatBoost, stats.diplomatAuraMult || 3);
+        }
+        continue;
+      }
+      const isBad = ent.archetype === 'fraudster' || ent.archetype === 'impostor' || ent.archetype === 'saboteur';
       if (isAuto && isBad) continue;
       if (Math.hypot(ent.x - x, ent.y - y) <= radius + ent.radius) {
         if (isBad && isManual) {
+          if (this.cheatNoFraudPenalty) continue;
           crushedFraudType = ent.archetype;
           ent.state = 'rejected';
           ent.vx = -WALL_NX * 210 + (Math.random() - 0.5) * 90;
@@ -1086,10 +1212,16 @@ export class GameSimulation {
       }
     }
 
+    if (diplomatHit) {
+      this.sound.playErrorTap();
+      this.addFloatingText(x, y - 42, 'INCIDENT DIPLOMATIQUE !', '#2563eb', 1.15);
+    }
+
     if (crushedFraudType) {
       const penalty = crushedFraudType === 'impostor' ? 0.7 : isSeismic ? 0.8 : 0.75;
       buffs.combo = Math.floor(buffs.combo * penalty);
       buffs.auditStreak = 0;
+      buffs.swipeMomentum = 0;
       this.sound.playErrorTap();
       this.addFloatingText(
         x,
@@ -1166,7 +1298,18 @@ export class GameSimulation {
       const ricochetCap = baseRicochet + bonusRicochet + (ent.isBusPassenger && hasLogistique ? 1 : 0);
       this.launchValidatedEntity(ent, x, y, isSeismic, ricochetCap);
 
-      let val = stats.baseEntityValue * critMult * seismicMult * denseBonus * perfectMult * customValueMult * units;
+      let val =
+        stats.baseEntityValue *
+        critMult *
+        seismicMult *
+        denseBonus *
+        perfectMult *
+        customValueMult *
+        diplomatBoost *
+        units;
+      if (isManual && this.isSwiping && buffs.swipeMomentum > 0) {
+        val *= 1 + buffs.swipeMomentum * 0.25;
+      }
       if (this.priorityLane !== null && ent.lane === this.priorityLane) {
         val *= 2.5;
         priorityHits += 1;
@@ -1181,11 +1324,31 @@ export class GameSimulation {
         val *= 5;
         urgentHits += 1;
       }
+      if (ent.archetype === 'mini_clone') {
+        val *= 2.5;
+      }
       if (wasArmored) val *= 8;
       if (ent.archetype === 'mega') val *= 10;
       if (ent.archetype === 'golden') {
         goldenHit = true;
         val *= 22;
+      }
+      if (ent.archetype === 'chain_courier') {
+        this.triggerChainReaction(ent, stats, val);
+      }
+      if (ent.archetype === 'splitter') {
+        for (let k = 0; k < 3; k += 1) {
+          const ang = (k / 3) * Math.PI * 2 + Math.random() * 0.5;
+          const shard = this.spawnCitizen(ent.x + Math.cos(ang) * 42, ent.y + Math.sin(ang) * 42, {
+            archetypeOverride: 'mini_clone',
+            laneOverride: ent.lane,
+            statsOverride: stats
+          });
+          if (shard) {
+            shard.vx = Math.cos(ang) * 90;
+            shard.vy = Math.sin(ang) * 90;
+          }
+        }
       }
 
       totalCurrency += val;
@@ -1266,9 +1429,80 @@ export class GameSimulation {
       }
     }
 
-    this.sound.playStamp({ combo: buffs.combo, isCrit, isSeismic, isAuto, hitCount: validatedCount });
-    return validatedCount;
-  }
+      this.sound.playStamp({ combo: buffs.combo, isCrit, isSeismic, isAuto, hitCount: validatedCount });
+      if (diplomatBoost > 1) {
+        this.addFloatingText(x, y - 66, `DIPLO ×${diplomatBoost.toFixed(1).replace('.0', '').replace('.', ',')} !`, '#2563eb', 1.15);
+      }
+      return validatedCount;
+    }
+
+    triggerChainReaction(originEnt, stats, baseUnitVal) {
+      this.sm.state.statsTracker.chainTriggers += 1;
+      this.sound.playChainZap();
+      const maxJumps = stats.chainMaxJumps || 4;
+      let prev = originEnt;
+      let jumps = 0;
+      let chainCurr = 0;
+      let chainPeople = 0;
+      const visited = new Set([originEnt]);
+      for (let j = 0; j < maxJumps; j += 1) {
+        let nearest = null;
+        let bestD = 145;
+        for (const cand of this.entities) {
+          if (cand.state !== 'waiting' || visited.has(cand)) continue;
+          if (cand.archetype === 'fraudster' || cand.archetype === 'impostor' || cand.archetype === 'saboteur' || cand.archetype === 'diplomat') continue;
+          const d = Math.hypot(cand.x - prev.x, cand.y - prev.y);
+          if (d < bestD) {
+            bestD = d;
+            nearest = cand;
+          }
+        }
+        if (!nearest) break;
+        visited.add(nearest);
+        this.chainArcs.push({ x1: prev.x, y1: prev.y, x2: nearest.x, y2: nearest.y, life: 0.35, color: '#9333ea' });
+        const units = nearest.batchWeight || 1;
+        this.launchValidatedEntity(nearest, prev.x, prev.y, false, 0);
+        chainCurr += baseUnitVal * (1.5 + j * 0.25) * units;
+        chainPeople += stats.peoplePerEntity * units;
+        jumps += units;
+        prev = nearest;
+      }
+      if (jumps > 0) {
+        this.applyValidationProgression({
+          validatedUnits: jumps,
+          comboBonus: jumps,
+          totalPeople: chainPeople,
+          currency: chainCurr,
+          source: 'events',
+          isManual: false,
+          countForSingleHit: false
+        });
+        this.addFloatingText(originEnt.x, originEnt.y - 44, `CHAÎNE ×${jumps} !`, '#9333ea', 1.18);
+      }
+    }
+
+    collectGoldenDropsAt(x, y, radius) {
+      let caught = 0;
+      for (let i = this.goldenDrops.length - 1; i >= 0; i -= 1) {
+        const drop = this.goldenDrops[i];
+        if (Math.hypot(drop.x - x, drop.y - y) <= radius) {
+          this.goldenDrops.splice(i, 1);
+          caught += 1;
+          const stats = this.sm.computeStats();
+          this.sm.state.seals += 2;
+          const bonusCurr = Math.ceil(stats.baseEntityValue * 40);
+          this.sm.recordValidation(0, bonusCurr, 'events');
+          if (this.sm.buffs.feverTimer <= 0) {
+            this.sm.buffs.feverGauge = Math.min(100, this.sm.buffs.feverGauge + 15);
+            if (this.sm.buffs.feverGauge >= 100) this.activateFeverMode(stats);
+          }
+          this.sound.playGoldenCatch();
+          this.spawnShockwave(drop.x, drop.y, 48, '#d97706', 2.5);
+          this.addFloatingText(drop.x, drop.y - 24, `+2 SCEAUX · +${formatNumber(bonusCurr, true)}`, '#d97706', 1.14);
+        }
+      }
+      return caught;
+    }
 
   recordCurrencySample(amount) {
     if (amount > 0) this.currencySamples.push({ t: this.time, amount });
@@ -1298,6 +1532,13 @@ export class GameSimulation {
       this.spawnShockwave(0, 0, 340, '#e11d48', 4);
       this.spawnShockwave(0, 0, 420, '#d97706', 3.5);
       this.spawnInkParticles(0, 0, 42, true);
+      this.eraTransition = {
+        t: 0,
+        duration: 2.0,
+        eraName: res.promotedEra.name,
+        eraSub: res.promotedEra.unlockHint || '',
+        accentColor: res.promotedEra.accentWall || '#0a0a0a'
+      };
       this.callbacks.onEraUp?.(res.promotedEra);
     }
     for (const ach of res.unlockedAchievements) {
@@ -1619,6 +1860,12 @@ export class GameSimulation {
   triggerRandomEvent() {
     const stats = this.sm.computeStats();
     const choices = ['golden_courier', 'rush_hour', 'paper_jam', 'strike'];
+    if (stats.era.index >= 1) {
+      choices.push('golden_rain');
+    }
+    if (stats.era.index >= 2) {
+      choices.push('blackout');
+    }
     if (stats.era.index >= 4 && !this.paperJam) {
       choices.push('mega_boss', 'mega_boss');
     }
@@ -1626,9 +1873,23 @@ export class GameSimulation {
       choices.push('inspector');
     }
     const picked = choices[Math.floor(Math.random() * choices.length)];
+    this.executeRandomEvent(picked, stats);
+  }
+
+  executeRandomEvent(picked, statsOverride = null) {
+    const stats = statsOverride || this.sm.computeStats();
 
     if (picked === 'golden_courier') {
       this.spawnGoldenCourier();
+    } else if (picked === 'blackout') {
+      this.sm.buffs.blackoutTimer = 12 * stats.eventDurationMult;
+      this.sound.playBlackoutSwitch(true);
+      this.callbacks.onToast?.('PANNE DE COURANT ! Projecteur nocturne : clics ×5 pendant 12 s !', 'red');
+    } else if (picked === 'golden_rain') {
+      this.sm.buffs.goldenRainTimer = 12 * stats.eventDurationMult;
+      this.goldenRainSpawnTimer = 0.1;
+      this.sound.playEventBell();
+      this.callbacks.onToast?.('PLUIE DORÉE ! Attrapez les Sceaux parachutés pendant 12 s !', 'red');
     } else if (picked === 'rush_hour') {
       this.sm.buffs.rushHourTimer = 18 * stats.eventDurationMult;
       this.spawnBus(false);
@@ -1929,6 +2190,45 @@ export class GameSimulation {
     if (buffs.strikeTimer > 0) buffs.strikeTimer = Math.max(0, buffs.strikeTimer - dt);
     if (buffs.manualOverdriveTimer > 0) buffs.manualOverdriveTimer = Math.max(0, buffs.manualOverdriveTimer - dt);
     if (buffs.supremeDecreeTimer > 0) buffs.supremeDecreeTimer = Math.max(0, buffs.supremeDecreeTimer - dt);
+    if (buffs.blackoutTimer > 0) {
+      const prevB = buffs.blackoutTimer;
+      buffs.blackoutTimer = Math.max(0, buffs.blackoutTimer - dt);
+      if (prevB > 0 && buffs.blackoutTimer === 0) {
+        this.sm.state.statsTracker.blackoutsSurvived += 1;
+        this.sound.playBlackoutSwitch(false);
+        this.checkAchievementsHook();
+      }
+    }
+    if (buffs.goldenRainTimer > 0) {
+      buffs.goldenRainTimer = Math.max(0, buffs.goldenRainTimer - dt);
+      this.goldenRainSpawnTimer -= dt;
+      if (this.goldenRainSpawnTimer <= 0 && this.goldenDrops.length < 10) {
+        this.goldenRainSpawnTimer = 1.1;
+        this.goldenDrops.push({
+          x: (Math.random() - 0.5) * 260,
+          y: -210,
+          vy: 52 + Math.random() * 24,
+          life: 6.5,
+          maxLife: 6.5,
+          swayPhase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+    if (buffs.incandescentTimer > 0) {
+      buffs.incandescentTimer = Math.max(0, buffs.incandescentTimer - dt);
+    }
+    if (buffs.swipeDecayTimer > 0) {
+      buffs.swipeDecayTimer -= dt;
+      if (buffs.swipeDecayTimer <= 0) {
+        buffs.swipeMomentum = 0;
+      }
+    }
+    if (this.eraTransition) {
+      this.eraTransition.t += dt;
+      if (this.eraTransition.t >= this.eraTransition.duration) {
+        this.eraTransition = null;
+      }
+    }
     if (buffs.novaCooldownLeft > 0) buffs.novaCooldownLeft = Math.max(0, buffs.novaCooldownLeft - dt);
     if (buffs.postureCooldownLeft > 0) buffs.postureCooldownLeft = Math.max(0, buffs.postureCooldownLeft - dt);
     if (buffs.vortexTimer > 0) {
@@ -2317,9 +2617,29 @@ export class GameSimulation {
         waitingVisuals += 1;
         waitingCount += ent.batchWeight || 1;
         if (ent.archetype === 'vip') vipWaiting += 1;
-        if (ent.archetype === 'fraudster' || ent.archetype === 'impostor') {
+        if (ent.archetype === 'fraudster' || ent.archetype === 'impostor' || ent.archetype === 'saboteur') {
           fraudWaiting += 1;
           if (ent.x * ent.x + ent.y * ent.y <= zoneRadiusSq) fraudInZone += 1;
+        }
+        if (ent.archetype === 'diplomat' && ent.auraCooldown > 0) {
+          ent.auraCooldown = Math.max(0, ent.auraCooldown - dt);
+        }
+        if (ent.archetype === 'saboteur' && ent.fuseTimer > 0) {
+          ent.fuseTimer -= dt;
+          if (ent.fuseTimer <= 0) {
+            ent.state = 'rejected';
+            ent.vx = (Math.random() - 0.5) * 220;
+            ent.vy = -180;
+            ent.vz = 180;
+            if (!this.cheatNoFraudPenalty) {
+              buffs.combo = Math.floor(buffs.combo * 0.8);
+              buffs.auditStreak = 0;
+              if (!this.sm.state.settings.reducedMotion) this.trauma = Math.min(1, this.trauma + 0.55);
+              this.sound.playErrorTap();
+              this.spawnShockwave(ent.x, ent.y, 110, '#e11d48', 4);
+              this.addFloatingText(ent.x, ent.y - 36, 'SABOTEUR EXPLOSÉ ! -20% COMBO', '#e11d48', 1.2);
+            }
+          }
         }
         if (ent.archetype === 'urgent' && ent.urgentTimer > 0) {
           ent.urgentTimer -= dt;
@@ -2344,11 +2664,12 @@ export class GameSimulation {
       const ent = this.entities[i];
 
       if (ent.state === 'waiting') {
-        if (ent.archetype === 'golden') {
-          ent.x += 125 * WALL_TX * dt;
-          ent.y += 125 * WALL_TY * dt + Math.sin(ent.age * 7) * 28 * dt;
-          ent.walkPhase += dt * 16;
-          if (ent.x > 390) this.entities.splice(i, 1);
+        if (ent.archetype === 'golden' || ent.archetype === 'diplomat') {
+          const speed = ent.archetype === 'diplomat' ? stats.walkSpeed * 0.65 : 125;
+          ent.x += speed * WALL_TX * dt;
+          ent.y += speed * WALL_TY * dt + Math.sin(ent.age * 7) * 24 * dt;
+          ent.walkPhase += dt * (ent.archetype === 'diplomat' ? 11 : 16);
+          if (ent.x > 390 || ent.age > 11) this.entities.splice(i, 1);
           continue;
         }
 
@@ -2551,5 +2872,96 @@ export class GameSimulation {
       ft.vy *= 0.94;
       if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
+
+    for (let i = this.swipeTrail.length - 1; i >= 0; i -= 1) {
+      this.swipeTrail[i].life -= dt;
+      if (this.swipeTrail[i].life <= 0) this.swipeTrail.splice(i, 1);
+    }
+
+    for (let i = this.goldenDrops.length - 1; i >= 0; i -= 1) {
+      const d = this.goldenDrops[i];
+      d.life -= dt;
+      d.swayPhase += dt * 4;
+      d.y += d.vy * dt;
+      d.x += Math.sin(d.swayPhase) * 28 * dt;
+      if (d.life <= 0 || d.y > 260) this.goldenDrops.splice(i, 1);
+    }
+
+    if (this.hotZones.length > 0) {
+      const stats = this.sm.computeStats();
+      for (let i = this.hotZones.length - 1; i >= 0; i -= 1) {
+        const hz = this.hotZones[i];
+        hz.life -= dt;
+        hz.tickTimer -= dt;
+        if (hz.tickTimer <= 0) {
+          hz.tickTimer = 0.28;
+          let burnedUnits = 0;
+          let burnedCurr = 0;
+          let burnedPeople = 0;
+          const rSq = hz.radius * hz.radius;
+          for (const ent of this.entities) {
+            if (ent.state !== 'waiting') continue;
+            if (ent.archetype === 'fraudster' || ent.archetype === 'impostor' || ent.archetype === 'saboteur' || ent.archetype === 'diplomat') continue;
+            const dx = ent.x - hz.x;
+            const dy = ent.y - hz.y;
+            if (dx * dx + dy * dy <= rSq) {
+              const units = ent.batchWeight || 1;
+              this.launchValidatedEntity(ent, hz.x, hz.y, false, 0);
+              burnedUnits += units;
+              burnedCurr += stats.baseEntityValue * 2 * (stats.hotZoneBonusMult || 1) * units;
+              burnedPeople += stats.peoplePerEntity * units;
+              if (burnedUnits >= 8) break;
+            }
+          }
+          if (burnedUnits > 0) {
+            this.applyValidationProgression({
+              validatedUnits: burnedUnits,
+              comboBonus: burnedUnits,
+              totalPeople: burnedPeople,
+              currency: burnedCurr,
+              source: 'events',
+              isManual: false,
+              countForSingleHit: false
+            });
+          }
+        }
+        if (hz.life <= 0) this.hotZones.splice(i, 1);
+      }
+    }
+  }
+
+  cheatSpawn(kind) {
+    const stats = this.sm.computeStats();
+    if (kind === 'crowd') {
+      for (let i = 0; i < 40; i += 1) {
+        this.spawnFromApproachEdge(1, { forceNormal: true });
+      }
+      return;
+    }
+    if (kind === 'diplomat') {
+      this.spawnCitizen(-220, 40, { archetypeOverride: 'diplomat', statsOverride: stats });
+      return;
+    }
+    this.spawnCitizen((Math.random() - 0.5) * 80, 40 + (Math.random() - 0.5) * 40, {
+      archetypeOverride: kind,
+      statsOverride: stats
+    });
+  }
+
+  cheatTriggerEvent(evId) {
+    const stats = this.sm.computeStats();
+    if (evId === 'fever') {
+      this.activateFeverMode(stats);
+      return;
+    }
+    if (evId === 'heavy_convoy') {
+      this.spawnBus(true);
+      return;
+    }
+    if (evId === 'clause') {
+      this.spawnMinisterialClause(stats);
+      return;
+    }
+    this.executeRandomEvent(evId, stats);
   }
 }

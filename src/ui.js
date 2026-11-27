@@ -111,7 +111,31 @@ export class UIController {
       careerDot: document.getElementById('career-dot'),
       btnPosture: document.getElementById('btn-posture'),
       postureLabel: document.getElementById('posture-label'),
+      posturePopover: document.getElementById('posture-popover'),
+      btnPostureClose: document.getElementById('btn-posture-close'),
+      postureCards: document.getElementById('posture-cards'),
       btnAutobuy: document.getElementById('btn-autobuy'),
+      eraStepper: document.getElementById('era-stepper'),
+      infiniteSectorBar: document.getElementById('infinite-sector-bar'),
+      sectorLabel: document.getElementById('sector-label'),
+      sectorMutator: document.getElementById('sector-mutator'),
+      sectorBonus: document.getElementById('sector-bonus'),
+      sectorBarFill: document.getElementById('sector-bar-fill'),
+      sectorProgress: document.getElementById('sector-progress'),
+      tutorialCard: document.getElementById('tutorial-card'),
+      tutorialStepBadge: document.getElementById('tutorial-step-badge'),
+      btnTutorialSkip: document.getElementById('btn-tutorial-skip'),
+      tutorialTitle: document.getElementById('tutorial-title'),
+      tutorialDesc: document.getElementById('tutorial-desc'),
+      tutorialDots: document.getElementById('tutorial-dots'),
+      btnTutorialNext: document.getElementById('btn-tutorial-next'),
+      btnReplayTutorial: document.getElementById('btn-replay-tutorial'),
+      victoryMandates: document.getElementById('victory-mandates'),
+      modalCheat: document.getElementById('modal-cheat'),
+      btnCheatClose: document.getElementById('btn-cheat-close'),
+      pauseHeading: document.getElementById('pause-heading'),
+      btnCheatSpeed: document.getElementById('btn-cheat-speed'),
+      btnCheatNofraud: document.getElementById('btn-cheat-nofraud'),
       eventCenter: document.getElementById('event-center'),
       toastBanner: document.getElementById('toast-banner'),
       jamBanner: document.getElementById('jam-banner'),
@@ -337,35 +361,71 @@ export class UIController {
       this.sm.save();
     });
 
-    this.el.btnPosture.addEventListener('click', () => {
-      if (this.sim.switchPosture()) {
-        this.updateHUD();
+    this.el.btnPosture.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const open = this.el.posturePopover?.classList.contains('hidden');
+      if (open) {
+        this.renderPosturePopover();
+        this.el.posturePopover.classList.remove('hidden');
+      } else {
+        this.closePosturePopover();
+      }
+    });
+    this.el.btnPostureClose?.addEventListener('click', () => this.closePosturePopover());
+    document.addEventListener('click', (ev) => {
+      if (
+        this.el.posturePopover &&
+        !this.el.posturePopover.classList.contains('hidden') &&
+        !this.el.posturePopover.contains(ev.target) &&
+        !this.el.btnPosture.contains(ev.target)
+      ) {
+        this.closePosturePopover();
       }
     });
     this.el.btnAutobuy.addEventListener('click', () => this.toggleAutoBuy());
     this.el.btnReject.addEventListener('click', () => this.sim.triggerReject());
     this.el.btnNova.addEventListener('click', () => this.sim.triggerTampoNova());
 
-    this.el.btnBuymode.addEventListener('click', () => {
-      const order = ['1', '10', 'max'];
-      const next = order[(order.indexOf(this.sm.state.buyMode) + 1) % order.length];
-      this.sm.state.buyMode = next;
-      this.sound.playBuy(1);
+    this.el.btnBuymode.addEventListener('click', () => this.cycleBuyMode());
+    this.el.btnDockInfo.addEventListener('click', () => this.toggleInfoMode());
+
+    this.el.btnTutorialSkip?.addEventListener('click', () => {
+      this.sm.state.onboardingStep = 5;
+      this.sm.save();
       this.updateHUD();
-      this.updateTooltip();
+    });
+    this.el.btnTutorialNext?.addEventListener('click', () => {
+      this.sm.state.onboardingStep = 5;
+      this.sm.save();
+      this.updateHUD();
+    });
+    this.el.btnReplayTutorial?.addEventListener('click', () => {
+      this.sm.state.onboardingStep = 0;
+      this.sm.save();
+      this.closePauseModal();
+      this.updateHUD();
     });
 
-    this.el.btnDockInfo.addEventListener('click', () => {
-      this.infoMode = !this.infoMode;
-      this.el.btnDockInfo.classList.toggle('active', this.infoMode);
-      if (!this.infoMode) {
-        this.hoveredUpgradeId = null;
-        this.updateTooltip();
-      } else {
-        this.el.toastBanner.classList.add('hidden');
-        this.showToast("Mode Info actif : touchez une icône pour lire son effet.");
+    let pauseTapCount = 0;
+    let pauseTapTimer = null;
+    this.el.pauseHeading?.addEventListener('click', () => {
+      pauseTapCount += 1;
+      clearTimeout(pauseTapTimer);
+      pauseTapTimer = setTimeout(() => {
+        pauseTapCount = 0;
+      }, 1400);
+      if (pauseTapCount >= 5) {
+        pauseTapCount = 0;
+        this.closePauseModal();
+        this.openCheatModal();
       }
     });
+    this.el.btnCheatClose?.addEventListener('click', () => this.closeCheatModal());
+    if (this.el.modalCheat) {
+      for (const btn of this.el.modalCheat.querySelectorAll('[data-cheat]')) {
+        btn.addEventListener('click', () => this.handleCheatAction(btn.dataset.cheat));
+      }
+    }
 
     this.el.btnReform.addEventListener('pointerenter', (ev) => {
       if ((ev.pointerType && ev.pointerType !== 'mouse') || window.innerWidth <= 720) {
@@ -552,15 +612,18 @@ export class UIController {
     });
     this.el.btnVictoryContinue.addEventListener('click', () => {
       this.sm.state.victoryDismissed = true;
+      this.sm.state.infiniteMode = true;
       this.sm.save();
       this.el.gameShell?.classList.remove('ending-active');
       this.sim.finishEndingAnimation();
       this.el.modalVictory.classList.add('hidden');
       this.sim.setPaused(false);
+      this.updateHUD();
+      this.showToast('Mode Infini activé · Secteur Galactique #1 !', 'red');
     });
     if (this.el.btnVictoryAscend) {
       this.el.btnVictoryAscend.addEventListener('click', () => {
-        const res = this.sm.performAscension();
+        const res = this.sm.performAscension(this.selectedMandate || 'classique');
         this.el.gameShell?.classList.remove('ending-active');
         this.sim.finishEndingAnimation();
         this.sim.resetForNewRun();
@@ -570,8 +633,9 @@ export class UIController {
         this.sound.playEraFanfare();
         this.updateHUD();
         const dir = this.sm.getAscensionDirective(res.tier);
+        const mandate = this.sm.getMandate();
         const keptMsg = res.keptDecreeName ? ` · ★ ${res.keptDecreeName} conservé` : '';
-        this.showToast(`${dir.name} activé ! ${dir.desc}${keptMsg} (+${res.bonusSeals} Sceaux)`, 'red');
+        this.showToast(`${dir.name} (${mandate.name}) activé ! ${dir.desc}${keptMsg} (+${res.bonusSeals} Sceaux)`, 'red');
       });
     }
     this.el.btnSkipEnding?.addEventListener('click', () => {
@@ -602,6 +666,10 @@ export class UIController {
       Boolean(this.el.clauseBanner && !this.el.clauseBanner.classList.contains('hidden'));
     ec.classList.toggle('inspector-active', inspectorOpen);
     ec.classList.toggle('has-banner', hasBanner);
+    ec.classList.toggle(
+      'tutorial-active',
+      Boolean(this.el.tutorialCard && !this.el.tutorialCard.classList.contains('hidden'))
+    );
   }
 
   hasBlockingModalOpen() {
@@ -611,8 +679,159 @@ export class UIController {
       !this.el.modalCareer.classList.contains('hidden') ||
       !this.el.modalPause.classList.contains('hidden') ||
       !this.el.modalOffline.classList.contains('hidden') ||
-      !this.el.modalVictory.classList.contains('hidden')
+      !this.el.modalVictory.classList.contains('hidden') ||
+      Boolean(this.el.modalCheat && !this.el.modalCheat.classList.contains('hidden'))
     );
+  }
+
+  cycleBuyMode() {
+    const order = ['1', '10', 'max'];
+    const next = order[(order.indexOf(this.sm.state.buyMode) + 1) % order.length];
+    this.sm.state.buyMode = next;
+    this.sound.playBuy(1);
+    this.updateHUD();
+    this.updateTooltip();
+  }
+
+  toggleInfoMode() {
+    this.infoMode = !this.infoMode;
+    this.el.btnDockInfo.classList.toggle('active', this.infoMode);
+    if (!this.infoMode) {
+      this.hoveredUpgradeId = null;
+      this.updateTooltip();
+    } else {
+      this.el.toastBanner.classList.add('hidden');
+      this.showToast("Mode Info actif : touchez une icône pour lire son effet.");
+    }
+  }
+
+  closePosturePopover() {
+    this.el.posturePopover?.classList.add('hidden');
+  }
+
+  renderPosturePopover() {
+    if (!this.el.postureCards) return;
+    const activeId = this.sm.state.posture || 'standard';
+    this.el.postureCards.innerHTML = '';
+    for (const pos of this.sm.data.postures || []) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `posture-choice ${pos.id === activeId ? 'active' : ''}`;
+      btn.innerHTML = `
+        <strong><span>${pos.name}</span><span>${pos.tag}</span></strong>
+        <span class="bonus-line">✓ ${pos.bonus || pos.desc}</span>
+        <span class="malus-line">✕ ${pos.malus || 'Aucun malus'}</span>
+      `;
+      btn.addEventListener('click', () => {
+        if (this.sm.setPosture(pos.id)) {
+          this.sound.playBuy(3);
+          this.updateHUD();
+        }
+        this.closePosturePopover();
+      });
+      this.el.postureCards.appendChild(btn);
+    }
+  }
+
+  openCheatModal() {
+    if (!this.el.modalCheat) return;
+    this.sim.setPaused(true);
+    this.el.modalCheat.classList.remove('hidden');
+    if (this.el.btnCheatSpeed) {
+      this.el.btnCheatSpeed.textContent = `Vitesse : ×${this.sim.cheatSpeedMult || 1}`;
+    }
+    if (this.el.btnCheatNofraud) {
+      this.el.btnCheatNofraud.textContent = `Anti-Malus Fraude : ${this.sim.cheatNoFraudPenalty ? 'ON' : 'OFF'}`;
+    }
+  }
+
+  closeCheatModal() {
+    if (!this.el.modalCheat) return;
+    this.el.modalCheat.classList.add('hidden');
+    if (!this.hasBlockingModalOpen()) {
+      this.sim.setPaused(false);
+    }
+  }
+
+  toggleCheatModal() {
+    if (!this.el.modalCheat) return;
+    if (this.el.modalCheat.classList.contains('hidden')) {
+      this.openCheatModal();
+    } else {
+      this.closeCheatModal();
+    }
+  }
+
+  handleCheatAction(action) {
+    const s = this.sm.state;
+    if (action === 'add_currency') {
+      s.currency += 100000000;
+      s.runCurrencyEarned += 100000000;
+    } else if (action === 'add_seals') {
+      s.seals += 1000;
+    } else if (action === 'unlock_all') {
+      s.reforms = Math.max(s.reforms, 6);
+      s.currentEraIndex = 4;
+      for (const col of this.sm.data.metaColumns) {
+        for (const meta of col.upgrades) {
+          s.metaUpgrades[meta.id] = meta.isInfinite ? Math.max(s.metaUpgrades[meta.id] || 0, 5) : meta.maxLevel;
+        }
+      }
+      this.sm.checkAchievements();
+    } else if (action === 'trigger_victory') {
+      const goal = this.sm.getCyclePopulationGoal();
+      const needed = Math.max(100, goal - s.lifetimeEntries);
+      const res = this.sm.recordValidation(needed, 1000000, 'events');
+      this.sim.processProgressHooks(res);
+      this.closeCheatModal();
+      return;
+    } else if (action === 'start_infinite') {
+      s.infiniteMode = true;
+      s.victoryDismissed = true;
+      const res = this.sm.advanceInfiniteSector(this.sm.getInfiniteSectorTarget());
+      if (res?.cleared) {
+        this.sound.playSectorClear();
+      }
+    } else if (action === 'replay_tuto') {
+      s.onboardingStep = 0;
+      this.closeCheatModal();
+    } else if (action.startsWith('era_')) {
+      const idx = Number(action.slice(4));
+      const era = this.sm.data.eras[idx];
+      if (era) {
+        const thresh = this.sm.getEraThreshold(era);
+        s.lifetimeEntries = Math.max(s.lifetimeEntries, thresh);
+        s.currentEraIndex = idx;
+        this.sim.eraTransition = {
+          t: 0,
+          duration: 2.0,
+          eraName: era.name,
+          eraSub: era.unlockHint || '',
+          accentColor: era.accentWall || '#0a0a0a'
+        };
+        this.handleEraUp(era);
+        this.closeCheatModal();
+      }
+    } else if (action.startsWith('spawn_')) {
+      this.sim.cheatSpawn(action.slice(6));
+      this.closeCheatModal();
+    } else if (action.startsWith('ev_')) {
+      this.sim.cheatTriggerEvent(action.slice(3));
+      this.closeCheatModal();
+    } else if (action === 'toggle_speed') {
+      const speeds = [1, 2, 5];
+      this.sim.cheatSpeedMult = speeds[(speeds.indexOf(this.sim.cheatSpeedMult || 1) + 1) % speeds.length];
+      if (this.el.btnCheatSpeed) {
+        this.el.btnCheatSpeed.textContent = `Vitesse : ×${this.sim.cheatSpeedMult}`;
+      }
+    } else if (action === 'toggle_nofraud') {
+      this.sim.cheatNoFraudPenalty = !this.sim.cheatNoFraudPenalty;
+      if (this.el.btnCheatNofraud) {
+        this.el.btnCheatNofraud.textContent = `Anti-Malus Fraude : ${this.sim.cheatNoFraudPenalty ? 'ON' : 'OFF'}`;
+      }
+    }
+    this.sm.save();
+    this.updateHUD();
   }
 
   toggleAutoBuy() {
@@ -688,13 +907,30 @@ export class UIController {
       const nextDir = this.sm.getAscensionDirective(nextLevel);
       this.el.btnVictoryAscend.textContent = `Ascension · ${nextDir.name} (×${formatNumber(2 ** nextLevel, true)})`;
     }
+    if (this.el.victoryMandates) {
+      this.selectedMandate = s.activeMandate || 'classique';
+      this.el.victoryMandates.innerHTML = '';
+      for (const m of this.sm.data.mandates || []) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `mandate-card ${this.selectedMandate === m.id ? 'active' : ''}`;
+        card.innerHTML = `<strong><span>${m.name}</span><span>${m.badge}</span></strong><span>${m.desc}</span>`;
+        card.addEventListener('click', () => {
+          this.selectedMandate = m.id;
+          for (const sib of this.el.victoryMandates.children) {
+            sib.classList.toggle('active', sib === card);
+          }
+        });
+        this.el.victoryMandates.appendChild(card);
+      }
+    }
     this.el.modalVictory.classList.remove('hidden');
   }
 
   handleEraUp(era) {
     if (this.eraBannerTimeout) clearTimeout(this.eraBannerTimeout);
     this.el.eraPromoTitle.textContent = era.name;
-    this.el.eraPromoSub.textContent = `Gains ×${era.mult} · ${era.vehicle} débloqué`;
+    this.el.eraPromoSub.textContent = era.unlockHint || `Gains ×${era.mult} · ${era.vehicle} débloqué`;
     this.el.eraPromoBanner.classList.remove('hidden');
     this.eraBannerTimeout = setTimeout(() => {
       this.el.eraPromoBanner.classList.add('hidden');
@@ -1034,7 +1270,7 @@ export class UIController {
       sealsLabelEl.textContent = s.seals === 1 ? 'Sceau de réforme' : 'Sceaux de réforme';
     }
     this.el.ministryGained.textContent = `Cette réforme +${formatNumber(this.lastGainedSeals, false)}`;
-    this.el.ministrySummary.innerHTML = `Temps : ${formatClock(s.statsTracker.playTimeSec)} · Réformes : ${s.reforms} · Validés : ${formatNumber(s.lifetimeEntries, true)} <span class="ministry-unlock-pill">Débloquées : ${metaUnlocked} / ${metaTotal}</span> <span class="ministry-scroll-hint">32 paliers + ∞ · défilez ↓</span>`;
+    this.el.ministrySummary.innerHTML = `Temps : ${formatClock(s.statsTracker.playTimeSec)} · Réformes : ${s.reforms} · Validés : ${formatNumber(s.lifetimeEntries, true)} <span class="ministry-unlock-pill">Débloquées : ${metaUnlocked} / ${metaTotal}</span> <span class="ministry-scroll-hint">36 paliers + ∞ · défilez ↓</span>`;
 
     if (this.el.ministryDoctrines) {
       this.el.ministryDoctrines.innerHTML = '';
@@ -1042,7 +1278,7 @@ export class UIController {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `doctrine-btn ${s.doctrine === doc.id ? 'active' : ''}`;
-        btn.innerHTML = `<strong><span>${doc.name}</span><span>${doc.tag}</span></strong><span>${doc.desc}</span>`;
+        btn.innerHTML = `<strong><span>${doc.name}</span><span>${doc.tag}</span></strong><span class="bonus-line">✓ ${doc.bonus || doc.desc}</span><span class="malus-line">⚠ ${doc.malus || 'Aucun malus'}</span>`;
         btn.addEventListener('click', () => {
           if (this.sm.setDoctrine(doc.id)) {
             this.sound.playBuy(5);
@@ -1234,8 +1470,19 @@ export class UIController {
     this.el.hudRunEntries.textContent = formatNumber(s.runEntries, true);
     this.el.hudHumanity.textContent = formatHumanityPercent(
       s.lifetimeEntries,
-      this.sm.data.constants.worldPopulation
+      this.sm.getCyclePopulationGoal()
     );
+
+    if (this.el.gameShell) {
+      this.el.gameShell.dataset.era = String(stats.era.index);
+    }
+    if (this.el.eraStepper) {
+      for (const stepEl of this.el.eraStepper.children) {
+        const idx = Number(stepEl.dataset.eraStep);
+        stepEl.classList.toggle('current', idx === stats.era.index);
+        stepEl.classList.toggle('passed', idx < stats.era.index);
+      }
+    }
 
     if (this.el.hudSealsRow) {
       this.el.hudSealsRow.classList.toggle('hidden', s.seals === 0 && s.reforms === 0);
@@ -1247,17 +1494,17 @@ export class UIController {
 
     const eraLabel = isNarrow ? `Ère ${stats.era.index + 1} · ${stats.era.shortName}` : stats.era.name;
     this.el.hudEraPill.textContent = nextEra
-      ? `${eraLabel} · → ${formatNumber(nextEra.threshold, true)}`
+      ? `${eraLabel} · → ${formatNumber(this.sm.getEraThreshold(nextEra), true)}`
       : `${eraLabel} · MAX`;
 
-    const { current, next, ratio } = this.sm.getMilestoneProgress();
+    const { current, next, ratio, nextCeiling } = this.sm.getMilestoneProgress();
     const gradeTitle = current
       ? isNarrow && current.id === 'humanite'
         ? 'Humanité 100 %'
         : current.title
       : 'Citoyen Anonyme';
     this.el.hudGradeName.textContent = gradeTitle;
-    this.el.hudGradeNext.textContent = next ? `→ ${formatNumber(next.threshold, true)}` : 'MAX';
+    this.el.hudGradeNext.textContent = next ? `→ ${formatNumber(nextCeiling, true)}` : 'MAX';
     this.el.hudGradeFill.style.width = `${Math.round(ratio * 100)}%`;
 
     this.el.careerDot.classList.toggle('hidden', s.unreadAchievements === 0);
@@ -1275,22 +1522,48 @@ export class UIController {
     this.el.btnAutobuy.classList.toggle('hidden', !hasAutobuy);
     this.el.btnAutobuy.classList.toggle('active', Boolean(s.settings.autoBuyEnabled));
 
-    if (s.onboardingStep === 0) {
-      this.el.onboardingPill.textContent = '1/3 · Cliquez ou tapez la file pour tamponner';
-      this.el.onboardingPill.classList.remove('hidden');
-    } else if (s.onboardingStep === 1) {
-      this.el.onboardingPill.textContent = '2/3 · Achetez votre 1re amélioration (Pub / Taille)';
-      this.el.onboardingPill.classList.remove('hidden');
-    } else if (s.onboardingStep === 2) {
-      this.el.onboardingPill.textContent = '3/3 · Maintenez le clic (Sismique) ou rejetez un Fraudeur';
-      this.el.onboardingPill.classList.remove('hidden');
-    } else {
-      this.el.onboardingPill.classList.add('hidden');
+    this.renderTutorial(s.onboardingStep);
+    this.el.onboardingPill.classList.add('hidden');
+
+    if (this.el.infiniteSectorBar) {
+      const showInf = Boolean(s.infiniteMode);
+      this.el.infiniteSectorBar.classList.toggle('hidden', !showInf);
+      if (showInf) {
+        const target = this.sm.getInfiniteSectorTarget();
+        const prog = Math.min(target, s.infiniteSectorProgress || 0);
+        const mutNames = {
+          saboteur_wave: 'Vague Saboteurs',
+          chain_surge: 'Surtension Chaîne',
+          diplomat_summit: 'Sommet Diplo',
+          blackout_blitz: 'Panne Nocturne',
+          golden_storm: 'Pluie Dorée'
+        };
+        this.el.sectorLabel.textContent = `SECTEUR GALACTIQUE #${(s.infiniteSector || 0) + 1}`;
+        this.el.sectorMutator.textContent = mutNames[this.sim.infiniteSectorMutator] || 'Standard';
+        this.el.sectorBonus.textContent = `+${Math.round((stats.infiniteSectorMult - 1) * 100)} %`;
+        this.el.sectorBarFill.style.width = `${Math.min(100, (prog / target) * 100)}%`;
+        this.el.sectorProgress.textContent = `${prog} / ${target}`;
+      }
     }
 
     const pills = [];
     if (s.ascensionLevel > 0 && stats.ascensionDirective?.badge) {
       pills.push({ label: stats.ascensionDirective.badge, cls: 'gold' });
+    }
+    if (s.activeMandate && s.activeMandate !== 'classique' && stats.mandate) {
+      pills.push({ label: stats.mandate.name, cls: 'red' });
+    }
+    if (b.blackoutTimer > 0) {
+      pills.push({ label: `Panne ×5 · ${Math.ceil(b.blackoutTimer)} s`, cls: 'red' });
+    }
+    if (b.goldenRainTimer > 0) {
+      pills.push({ label: `Pluie Dorée · ${Math.ceil(b.goldenRainTimer)} s`, cls: 'gold' });
+    }
+    if (b.incandescentTimer > 0) {
+      pills.push({ label: `Incandescent · ${Math.ceil(b.incandescentTimer)} s`, cls: 'red' });
+    }
+    if (b.swipeMomentum >= 0.4) {
+      pills.push({ label: `Balayage ×${(1 + b.swipeMomentum * 0.25).toFixed(1).replace('.', ',')}`, cls: '' });
     }
     if (this.sim.priorityLane !== null) {
       pills.push({ label: isNarrow ? 'VOIE ×2,5' : 'VOIE EXPRESS ×2,5', cls: 'red' });
@@ -1395,5 +1668,48 @@ export class UIController {
     this.el.reformSealsPreview.textContent = ready
       ? `+${formatNumber(pendingSeals, true)}`
       : `${Math.min(100, Math.floor(progress * 100))} %`;
+  }
+
+  renderTutorial(step) {
+    if (!this.el.tutorialCard) return;
+    const steps = [
+      {
+        title: '1. Tamponnez la file',
+        desc: 'Cliquez ou glissez sur les citoyens au guichet pour valider leurs dossiers et gagner des Timbres.'
+      },
+      {
+        title: '2. Achetez une amélioration',
+        desc: 'Touchez Publicité (1) ou Taille (2) dans la barre du bas pour accélérer le guichet.'
+      },
+      {
+        title: '3. Frappe Sismique',
+        desc: "Maintenez le clic ou Espace puis relâchez dans l'anneau doré pour un Parfait ×2 dévastateur !"
+      },
+      {
+        title: '4. Rejetez les Fraudeurs',
+        desc: 'Ne tamponnez pas les Fraudeurs (!) : utilisez Refuser (X), Clic droit ou touchez-les directement.'
+      },
+      {
+        title: '5. Modes, Réformes & Ministère',
+        desc: 'Comparez les Modes (haut-gauche) et remplissez la jauge Réforme pour débloquer Décrets & Styles de Cabinet.'
+      }
+    ];
+    const isVisible = step >= 0 && step < steps.length && !this.hasBlockingModalOpen();
+    this.el.tutorialCard.classList.toggle('hidden', !isVisible);
+    this.syncEventCenterLayout();
+    this.el.btnReject?.classList.toggle('tutorial-highlight', step === 3);
+    this.el.btnPosture?.classList.toggle('tutorial-highlight', step === 4);
+    if (!isVisible) return;
+
+    const info = steps[step];
+    this.el.tutorialStepBadge.textContent = `ÉTAPE ${step + 1} / ${steps.length}`;
+    this.el.tutorialTitle.textContent = info.title;
+    this.el.tutorialDesc.textContent = info.desc;
+    this.el.btnTutorialNext?.classList.toggle('hidden', step !== steps.length - 1);
+    if (this.el.tutorialDots) {
+      this.el.tutorialDots.innerHTML = steps
+        .map((_, idx) => `<span class="tutorial-dot ${idx === step ? 'active' : ''}"></span>`)
+        .join('');
+    }
   }
 }

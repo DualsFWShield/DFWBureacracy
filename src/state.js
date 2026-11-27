@@ -1,10 +1,11 @@
 import { formatNumber } from './format.js';
 
 const STORAGE_KEY = 'tampon_total_save_v1';
-const GROUP_STEPS = [1, 4, 16, 75, 400, 2200, 14000, 95000, 750000];
-const PLANETARY_MULT = [1, 3, 12, 60, 400, 3200];
+const GROUP_STEPS = [1, 3, 10, 32, 110, 400, 1500, 5500, 22000];
+const PLANETARY_MULT = [1, 2, 4.5, 11, 28, 75];
 const VALID_POSTURES = ['standard', 'turbo', 'audit'];
 const VALID_DOCTRINES = ['equilibre', 'marteau', 'brigade', 'usine'];
+const VALID_MANDATES = ['classique', 'urgence', 'audit_strict', 'titan'];
 const ASCENSION_CYCLES = [
   {
     cycle: 1,
@@ -101,6 +102,7 @@ export class GameStateManager {
     this.synergyMap = new Map((gameData.synergies || []).map((s) => [s.id, s]));
     this.doctrineMap = new Map((gameData.doctrines || []).map((d) => [d.id, d]));
     this.postureMap = new Map((gameData.postures || []).map((p) => [p.id, p]));
+    this.mandateMap = new Map((gameData.mandates || []).map((m) => [m.id, m]));
     this.metaMap = new Map();
     this.metaColMap = new Map();
     for (const col of gameData.metaColumns) {
@@ -152,6 +154,10 @@ export class GameStateManager {
       buyMode: '1',
       posture: 'standard',
       doctrine: 'equilibre',
+      activeMandate: 'classique',
+      infiniteMode: false,
+      infiniteSector: 0,
+      infiniteSectorProgress: 0,
       ascensionLevel: 0,
       cycleStartedPlayTimeSec: 0,
       bestTimesByCycle: {},
@@ -185,6 +191,9 @@ export class GameStateManager {
         expressConvoysSealed: 0,
         bossesDefeated: 0,
         clausesCompleted: 0,
+        saboteursDefused: 0,
+        chainTriggers: 0,
+        blackoutsSurvived: 0,
         maxSingleHit: 0,
         playTimeSec: 0
       },
@@ -213,6 +222,12 @@ export class GameStateManager {
       vortexTimer: 0,
       manualOverdriveTimer: 0,
       supremeDecreeTimer: 0,
+      blackoutTimer: 0,
+      goldenRainTimer: 0,
+      heatGauge: 0,
+      incandescentTimer: 0,
+      swipeMomentum: 0,
+      swipeDecayTimer: 0,
       auditStreak: 0,
       rejectSealCounter: 0,
       manualRapidStamps: 0,
@@ -331,6 +346,47 @@ export class GameStateManager {
     return true;
   }
 
+  getMandate(id = this.state.activeMandate) {
+    return this.mandateMap.get(id) || (this.data.mandates || [])[0] || { id: 'classique', name: 'Mandat Classique', sealsMult: 1, valueMult: 1 };
+  }
+
+  setMandate(id) {
+    if (!VALID_MANDATES.includes(id)) return false;
+    this.state.activeMandate = id;
+    this.save();
+    this.emitChange();
+    return true;
+  }
+
+  getCyclePopulationGoal(level = this.state.ascensionLevel || 0) {
+    return this.data.constants.worldPopulation * (10 ** Math.min(9, level));
+  }
+
+  getEraThreshold(era) {
+    if (!era || era.index === 0) return 0;
+    return Math.round(era.threshold * (10 ** Math.min(9, this.state.ascensionLevel || 0)));
+  }
+
+  getInfiniteSectorTarget() {
+    return Math.round(120 + (this.state.infiniteSector || 0) * 45);
+  }
+
+  advanceInfiniteSector(units) {
+    if (!this.state.infiniteMode || units <= 0) return null;
+    const target = this.getInfiniteSectorTarget();
+    this.state.infiniteSectorProgress = (this.state.infiniteSectorProgress || 0) + units;
+    if (this.state.infiniteSectorProgress >= target) {
+      this.state.infiniteSector = (this.state.infiniteSector || 0) + 1;
+      this.state.infiniteSectorProgress = 0;
+      const contractsLvl = this.getMetaLevel('contrats_galactiques');
+      const sealsGained = Math.round((18 + this.state.infiniteSector * 8) * (1 + contractsLvl * 0.4));
+      this.state.seals += sealsGained;
+      this.checkAchievements();
+      return { cleared: true, sector: this.state.infiniteSector, sealsGained };
+    }
+    return null;
+  }
+
   getDailyChallenge() {
     const today = this.getTodayKey();
     if (!this.state.dailyProgress || this.state.dailyProgress.date !== today) {
@@ -377,10 +433,14 @@ export class GameStateManager {
     return { completed: false, challenge: ch };
   }
 
-  performAscension() {
+  performAscension(mandateId = this.state.activeMandate || 'classique') {
     const nextTier = (this.state.ascensionLevel || 0) + 1;
     const bonusSeals = 250 * nextTier;
     this.state.ascensionLevel = nextTier;
+    this.state.activeMandate = VALID_MANDATES.includes(mandateId) ? mandateId : 'classique';
+    this.state.infiniteMode = false;
+    this.state.infiniteSector = 0;
+    this.state.infiniteSectorProgress = 0;
     this.state.seals += bonusSeals;
     this.state.reforms = 0;
     this.state.lifetimeEntries = 0;
@@ -448,13 +508,16 @@ export class GameStateManager {
 
     const ascensionDirective = this.getAscensionDirective();
     const ascensionMult = 2 ** (this.state.ascensionLevel || 0);
+    const mandate = this.getMandate();
+    const mandateId = mandate?.id || 'classique';
     const groupIdx = Math.min(GROUP_STEPS.length - 1, m.entree_groupe || 0);
     const planIdx = Math.min(PLANETARY_MULT.length - 1, m.projet_planetaire || 0);
-    const satellitePeopleMult = 2 ** (m.bureaux_satellites || 0);
+    const satellitePeopleMult = 1 + (m.bureaux_satellites || 0) * 0.35;
     const satellitePassiveRate = (m.bureaux_satellites || 0) * 0.15;
     const singularityMult = 3 ** (m.singularite_cerfa || 0);
+    const singularityPeopleMult = 1 + (m.singularite_cerfa || 0) * 0.55;
     const peoplePerEntity =
-      GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * satellitePeopleMult * singularityMult;
+      GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * satellitePeopleMult * singularityPeopleMult;
 
     const stampRadius = 52 + (r.taille || 0) * 10.5;
 
@@ -483,6 +546,8 @@ export class GameStateManager {
     const eraMult = era.mult * archivesMult;
     const postureValueMult = posture === 'audit' ? 1.45 : 1;
 
+    const infiniteSectorMult = 1 + (this.state.infiniteSector || 0) * (0.15 + (m.contrats_galactiques || 0) * 0.05);
+    const mandateValueMult = mandate?.valueMult || 1;
     const baseEntityValue =
       1 *
       taxMult *
@@ -502,9 +567,12 @@ export class GameStateManager {
       inspectorMult *
       strikeMult *
       supremeMult *
-      ascensionMult;
+      ascensionMult *
+      mandateValueMult *
+      infiniteSectorMult;
 
     const doctrineManualMult = doctrine === 'marteau' ? 1.3 : doctrine === 'usine' ? 0.85 : 1;
+    const mandateManualPenalty = mandateId === 'titan' ? 0.6 : 1;
     const doctrineAutoRate = doctrine === 'marteau' ? 0.8 : doctrine === 'usine' ? 1.15 : 1;
     const doctrineSpawnMult = doctrine === 'brigade' ? 0.85 : 1;
     const doctrineFraudMult = doctrine === 'brigade' ? 2.2 : 1;
@@ -514,8 +582,9 @@ export class GameStateManager {
     const overdriveDuration = 6.0 + (m.cadence_eternelle || 0) * 2.0;
     const manualOverdriveMult = b.manualOverdriveTimer > 0 ? 2.0 + (m.cadence_eternelle || 0) * 0.5 : 1;
     const vigilanceMult = 1 + b.auditStreak * 0.25;
-    const manualBaseMult = (1 + (m.maitrise_poignet || 0) * 0.8 + (r.auto || 0) * 0.25) * doctrineManualMult;
-    const manualMult = manualBaseMult * manualOverdriveMult * vigilanceMult;
+    const blackoutManualMult = b.blackoutTimer > 0 ? 5 : 1;
+    const manualBaseMult = (1 + (m.maitrise_poignet || 0) * 0.8 + (r.auto || 0) * 0.25) * doctrineManualMult * mandateManualPenalty;
+    const manualMult = manualBaseMult * manualOverdriveMult * vigilanceMult * blackoutManualMult;
 
     const effectivePubForBus = (r.publicite || 0) + this.getDecreeLevel('partenariat_navettes') * 2;
     const busTier = effectivePubForBus >= 12 ? 3 : effectivePubForBus >= 7 ? 2 : effectivePubForBus >= 3 ? 1 : 0;
@@ -538,7 +607,8 @@ export class GameStateManager {
                 overdriveAutoRate *
                 doctrineAutoRate *
                 synergyAutoRate *
-                (b.feverTimer > 0 ? 1.75 : 1))
+                (b.feverTimer > 0 ? 1.75 : 1) *
+                (b.blackoutTimer > 0 ? 0.5 : 1))
           )
         : Infinity;
     const autoCritBonus = hasUsineSynergy ? 0.15 : 0;
@@ -552,7 +622,10 @@ export class GameStateManager {
 
     const spawnRatePerSec = (1.35 + (r.publicite || 0) * 1.15) * spawnMult;
     const walkSpeed =
-      (54 + (r.tapis || 0) * 18) * (posture === 'turbo' ? 1.35 : 1) * ascensionDirective.walkSpeedMult +
+      (54 + (r.tapis || 0) * 18) *
+        (posture === 'turbo' ? 1.35 : 1) *
+        ascensionDirective.walkSpeedMult *
+        (mandateId === 'urgence' ? 1.45 : 1) +
       (b.feverTimer > 0 ? 45 : 0) +
       (b.rushHourTimer > 0 ? 32 : 0);
 
@@ -583,22 +656,38 @@ export class GameStateManager {
 
     const heuresLvl = this.getDecreeLevel('heures_sup');
     const eventDurationMult = 1 + heuresLvl * 0.5;
-    const eventFrequencyMult = 1 + heuresLvl * 0.35;
+    const eventFrequencyMult = (1 + heuresLvl * 0.35) * (mandateId === 'urgence' ? 1.8 : 1);
 
     const sealsMult =
       (1 + (m.redevances_brevet || 0) * 0.4) *
       (1 + (m.banque_sceaux || 0) * 0.5) *
-      (1 + Math.sqrt(this.state.ascensionLevel || 0) * 0.45);
+      (1 + Math.sqrt(this.state.ascensionLevel || 0) * 0.45) *
+      (mandate?.sealsMult || 1);
     const seismicLvl = this.getDecreeLevel('frappe_sismique');
     const seismicChargeTime = Math.max(
       0.14,
       0.46 * (0.78 ** seismicLvl) * doctrineSeismicChargeMult * (0.9 ** (m.onde_titan || 0))
     );
-    const seismicValueMult = seismicLvl > 0 ? 3 + seismicLvl : 2.2;
+    const seismicValueMult = (seismicLvl > 0 ? 3 + seismicLvl : 2.2) * (mandateId === 'titan' ? 4 : 1);
     const quantumEchoChance = (m.frappe_quantique || 0) * 0.2;
     const expressSealMult = 1 + (m.douane_turbo || 0) * 0.6;
     const expressCooldownCut = (m.douane_turbo || 0) * 0.15;
-    const autoAuditInterval = (m.audit_automatique || 0) > 0 ? Math.max(6, 15 - m.audit_automatique * 3) : Infinity;
+    const autoAuditInterval =
+      mandateId === 'audit_strict'
+        ? Infinity
+        : (m.audit_automatique || 0) > 0
+        ? Math.max(6, 15 - m.audit_automatique * 3)
+        : Infinity;
+
+    const hotZoneDuration = 4.5 + (m.encre_incandescente || 0) * 1.4;
+    const hotZoneRadius = 38 + (m.encre_incandescente || 0) * 10;
+    const heatGainMult = 1 + (m.encre_incandescente || 0) * 0.25;
+    const hotZoneBonusMult = mandateId === 'titan' ? 2 : 1;
+    const chainMaxJumps = 4 + (m.relais_chaine || 0);
+    const chainSpawnBonus = (m.relais_chaine || 0) * 0.015;
+    const diplomatAuraRadius = 115 * (1 + (m.immunite_diplomatique || 0) * 0.2);
+    const diplomatAuraMult = 3 + (m.immunite_diplomatique || 0) * 0.5;
+    const mandateFraudRateMult = mandateId === 'audit_strict' ? 2.5 : 1;
 
     const novaMaxCooldown = Math.max(
       4.5,
@@ -607,7 +696,8 @@ export class GameStateManager {
         (0.96 ** Math.min(20, m.surcharge_imperiale || 0))
     );
     const convoyValueMult = 1 + (m.livraison_lourde || 0);
-    const fraudBountyMult = (posture === 'audit' ? 2 : 1) * (1 + b.auditStreak * 0.2) * doctrineFraudMult;
+    const fraudBountyMult =
+      (posture === 'audit' ? 2 : 1) * (1 + b.auditStreak * 0.2) * doctrineFraudMult * (mandateId === 'audit_strict' ? 3 : 1);
     const maxRerolls = m.relance_decret || 0;
 
     return {
@@ -672,7 +762,18 @@ export class GameStateManager {
       novaMaxCooldown,
       convoyValueMult,
       fraudBountyMult,
-      maxRerolls
+      maxRerolls,
+      mandate,
+      hotZoneDuration,
+      hotZoneRadius,
+      heatGainMult,
+      hotZoneBonusMult,
+      chainMaxJumps,
+      chainSpawnBonus,
+      diplomatAuraRadius,
+      diplomatAuraMult,
+      mandateFraudRateMult,
+      infiniteSectorMult
     };
   }
 
@@ -951,9 +1052,17 @@ export class GameStateManager {
       case 'douane_turbo':
         return `Cachet Express ×${(1 + level * 0.6).toFixed(1).replace('.', ',')} · convois -${level * 15} % délai`;
       case 'bureaux_satellites':
-        return `Foule ×${2 ** level} · +${level * 15} % validations passives`;
+        return `Foule +${level * 35} % · +${level * 15} % validations passives`;
       case 'singularite_cerfa':
-        return `Gains & foule ×${formatNumber(3 ** level, false)}`;
+        return `Gains ×${formatNumber(3 ** level, false)} · foule +${level * 55} %`;
+      case 'encre_incandescente':
+        return `Zones Chaudes +${(level * 1.4).toFixed(1).replace('.', ',')} s · rayon +${level * 10} px · charge +${level * 25} %`;
+      case 'relais_chaine':
+        return `Passeurs en Chaîne : ${4 + level} sauts · apparition +${(level * 1.5).toFixed(1).replace('.', ',')} %`;
+      case 'immunite_diplomatique':
+        return `Aura Diplomate ×${(3 + level * 0.5).toFixed(1).replace('.', ',')} · portée +${level * 20} %`;
+      case 'contrats_galactiques':
+        return `Mode Infini : +${15 + level * 5} % gains / Secteur & +${level * 40} % Sceaux`;
       case 'double_majeur':
         return `Décret Majeur multiplié ×${2 + level}`;
       case 'audit_automatique':
@@ -1121,7 +1230,7 @@ export class GameStateManager {
   checkEraPromotion() {
     let targetIdx = 0;
     for (let i = 0; i < this.data.eras.length; i += 1) {
-      if (this.state.lifetimeEntries >= this.data.eras[i].threshold) {
+      if (this.state.lifetimeEntries >= this.getEraThreshold(this.data.eras[i])) {
         targetIdx = i;
       }
     }
@@ -1141,6 +1250,7 @@ export class GameStateManager {
     if (metric === 'activeSynergies') return this.getActiveSynergies().length;
     if (metric === 'ascensionLevel') return this.state.ascensionLevel || 0;
     if (metric === 'surchargeLevel') return this.getMetaLevel('surcharge_imperiale');
+    if (metric === 'infiniteSector') return this.state.infiniteSector || 0;
     return this.state.statsTracker[metric] || 0;
   }
 
@@ -1166,9 +1276,11 @@ export class GameStateManager {
     this.recordIncomeSource(source, earnedCurrency);
 
     const unlockedMilestones = [];
+    const cycleGoal = this.getCyclePopulationGoal();
     for (const milestone of this.data.milestones) {
+      const targetThreshold = milestone.id === 'humanite' ? cycleGoal : milestone.threshold;
       if (
-        this.state.lifetimeEntries >= milestone.threshold &&
+        this.state.lifetimeEntries >= targetThreshold &&
         !this.state.reachedMilestones.includes(milestone.id)
       ) {
         this.state.reachedMilestones.push(milestone.id);
@@ -1196,19 +1308,21 @@ export class GameStateManager {
   getMilestoneProgress() {
     let current = null;
     let next = null;
+    const cycleGoal = this.getCyclePopulationGoal();
     for (const milestone of this.data.milestones) {
-      if (this.state.lifetimeEntries >= milestone.threshold) {
+      const effThreshold = milestone.id === 'humanite' ? cycleGoal : milestone.threshold;
+      if (this.state.lifetimeEntries >= effThreshold) {
         current = milestone;
       } else if (!next) {
         next = milestone;
       }
     }
-    const prevFloor = current ? current.threshold : 0;
-    const nextCeiling = next ? next.threshold : this.data.constants.worldPopulation;
+    const prevFloor = current ? (current.id === 'humanite' ? cycleGoal : current.threshold) : 0;
+    const nextCeiling = next ? (next.id === 'humanite' ? cycleGoal : next.threshold) : cycleGoal;
     const ratio = next
       ? Math.min(1, Math.max(0, (this.state.lifetimeEntries - prevFloor) / (nextCeiling - prevFloor)))
       : 1;
-    return { current, next, ratio };
+    return { current, next, ratio, nextCeiling };
   }
 
   tryAutoBuy() {
@@ -1349,13 +1463,17 @@ export class GameStateManager {
       buyMode: ['1', '10', 'max'].includes(parsed.buyMode) ? parsed.buyMode : '1',
       posture: VALID_POSTURES.includes(parsed.posture) ? parsed.posture : 'standard',
       doctrine: VALID_DOCTRINES.includes(parsed.doctrine) ? parsed.doctrine : 'equilibre',
+      activeMandate: VALID_MANDATES.includes(parsed.activeMandate) ? parsed.activeMandate : 'classique',
+      infiniteMode: Boolean(parsed.infiniteMode),
+      infiniteSector: Math.floor(this.sanitizeNumber(parsed.infiniteSector, 0, 0, 999)),
+      infiniteSectorProgress: this.sanitizeNumber(parsed.infiniteSectorProgress, 0, 0),
       ascensionLevel: Math.floor(this.sanitizeNumber(parsed.ascensionLevel, 0, 0, 99)),
       cycleStartedPlayTimeSec: this.sanitizeNumber(parsed.cycleStartedPlayTimeSec, 0, 0),
       bestTimesByCycle: cleanBestTimes,
       dailyClaimedDate: typeof parsed.dailyClaimedDate === 'string' ? parsed.dailyClaimedDate : '',
       dailyProgress: cleanDaily,
       onboardingStep: Math.floor(
-        this.sanitizeNumber(parsed.onboardingStep, hasPriorProgress ? 3 : 0, 0, 3)
+        this.sanitizeNumber(parsed.onboardingStep, hasPriorProgress ? 5 : 0, 0, 5)
       ),
       seenImpostorIntro: Boolean(parsed.seenImpostorIntro),
       seenBossIntro: Boolean(parsed.seenBossIntro),
