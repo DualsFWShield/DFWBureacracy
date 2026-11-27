@@ -115,6 +115,8 @@ export class UIController {
       btnPostureClose: document.getElementById('btn-posture-close'),
       postureCards: document.getElementById('posture-cards'),
       btnAutobuy: document.getElementById('btn-autobuy'),
+      btnSpeed: document.getElementById('btn-speed'),
+      speedLabel: document.getElementById('speed-label'),
       eraStepper: document.getElementById('era-stepper'),
       infiniteSectorBar: document.getElementById('infinite-sector-bar'),
       sectorLabel: document.getElementById('sector-label'),
@@ -159,6 +161,7 @@ export class UIController {
       hudRate: document.getElementById('hud-rate'),
       hudRunEntries: document.getElementById('hud-run-entries'),
       hudHumanity: document.getElementById('hud-humanity'),
+      hudHumanityUnit: document.getElementById('hud-humanity-unit'),
       hudEraPill: document.getElementById('hud-era-pill'),
       hudGradeName: document.getElementById('hud-grade-name'),
       hudGradeNext: document.getElementById('hud-grade-next'),
@@ -225,7 +228,11 @@ export class UIController {
       offlineEntries: document.getElementById('offline-entries'),
       btnClaimOffline: document.getElementById('btn-claim-offline'),
       modalVictory: document.getElementById('modal-victory'),
+      victoryBadge: document.getElementById('victory-badge'),
+      victoryHeading: document.getElementById('victory-heading'),
+      victorySub: document.getElementById('victory-sub'),
       victoryStats: document.getElementById('victory-stats'),
+      profileSwitcher: document.getElementById('profile-switcher'),
       btnVictoryContinue: document.getElementById('btn-victory-continue'),
       btnVictoryAscend: document.getElementById('btn-victory-ascend'),
       btnVictoryReplay: document.getElementById('btn-victory-replay'),
@@ -383,6 +390,7 @@ export class UIController {
       }
     });
     this.el.btnAutobuy.addEventListener('click', () => this.toggleAutoBuy());
+    this.el.btnSpeed?.addEventListener('click', () => this.cycleGameSpeed());
     this.el.btnReject.addEventListener('click', () => this.sim.triggerReject());
     this.el.btnNova.addEventListener('click', () => this.sim.triggerTampoNova());
 
@@ -693,6 +701,18 @@ export class UIController {
     this.updateTooltip();
   }
 
+  cycleGameSpeed() {
+    const next = this.sm.cycleGameSpeed();
+    const maxSpeed = this.sm.getMaxGameSpeed();
+    this.sound.playBuy(2);
+    this.updateHUD();
+    if (maxSpeed < 4 && next === maxSpeed) {
+      this.showToast(`Vitesse ×${next} (débloquez Chronomètre Ministériel pour ×${maxSpeed + 1})`, 'normal');
+    } else {
+      this.showToast(`Vitesse de simulation ×${next}`, 'normal');
+    }
+  }
+
   toggleInfoMode() {
     this.infoMode = !this.infoMode;
     this.el.btnDockInfo.classList.toggle('active', this.infoMode);
@@ -780,9 +800,14 @@ export class UIController {
       this.sm.checkAchievements();
     } else if (action === 'trigger_victory') {
       const goal = this.sm.getCyclePopulationGoal();
+      s.reachedMilestones = s.reachedMilestones.filter((id) => id !== 'humanite');
+      s.victoryDismissed = false;
       const needed = Math.max(100, goal - s.lifetimeEntries);
       const res = this.sm.recordValidation(needed, 1000000, 'events');
       this.sim.processProgressHooks(res);
+      if (!this.sim.endingAnim?.active) {
+        this.sim.startEndingAnimation();
+      }
       this.closeCheatModal();
       return;
     } else if (action === 'start_infinite') {
@@ -891,6 +916,24 @@ export class UIController {
   handleEndingRevealModal() {
     this.el.btnSkipEnding?.classList.add('hidden');
     const s = this.sm.state;
+    const scaleMeta = this.sm.getCycleScaleMeta();
+    const cycleGoal = this.sm.getCyclePopulationGoal();
+    if (this.el.victoryBadge) {
+      this.el.victoryBadge.textContent = `VALIDÉ × ${formatNumber(cycleGoal, false)}`;
+    }
+    if (this.el.victoryHeading) {
+      this.el.victoryHeading.textContent = scaleMeta.victoryTitle;
+    }
+    if (this.el.victorySub) {
+      const subByKind = {
+        earth: "Chaque habitant de la planète dispose désormais de son formulaire officiel dûment validé à l'encre rouge.",
+        solar: 'Toutes les colonies du Système Solaire sont désormais tamponnées, archivées et conformes au protocole.',
+        galaxy: 'Chaque système stellaire de la Voie Lactée tourne désormais au rythme de votre Tampon Impérial.',
+        cluster: "L'Empire Galactique entier est administré avec une précision chirurgicale à l'encre rouge.",
+        multiverse: 'Toutes les réalités parallèles ont reçu leur récépissé officiel dûment validé.'
+      };
+      this.el.victorySub.textContent = subByKind[scaleMeta.endingKind] || subByKind.earth;
+    }
     const cycleKey = String((s.ascensionLevel || 0) + 1);
     const bestSec = s.bestTimesByCycle?.[cycleKey];
     const timeLabel = bestSec
@@ -1010,11 +1053,39 @@ export class UIController {
     this.syncEventCenterLayout();
   }
 
+  renderProfileSwitcher() {
+    if (!this.el.profileSwitcher) return;
+    this.el.profileSwitcher.innerHTML = '';
+    for (const slot of [1, 2, 3]) {
+      const sum = this.sm.getProfileSummary(slot);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `profile-slot-btn${slot === this.sm.activeProfile ? ' active' : ''}`;
+      if (sum.empty) {
+        btn.innerHTML = `<strong>Profil ${slot}</strong><span>Vide · Nouveau</span>`;
+      } else {
+        const cycleLabel = sum.ascensionLevel > 0 ? `C${sum.ascensionLevel + 1} · ` : '';
+        btn.innerHTML = `<strong>Profil ${slot}</strong><span>${cycleLabel}Réf. ${sum.reforms} · ${formatClock(sum.playTimeSec)}</span>`;
+      }
+      btn.addEventListener('click', () => {
+        if (this.sm.switchProfile(slot)) {
+          this.sim.resetForNewRun();
+          this.syncSettingsUI();
+          this.renderProfileSwitcher();
+          this.updateHUD();
+          this.showToast(`Profil #${slot} chargé !`, 'red');
+        }
+      });
+      this.el.profileSwitcher.appendChild(btn);
+    }
+  }
+
   openPauseModal() {
     this.sim.setPaused(true);
     if (this.el.pausePlaytime) {
       this.el.pausePlaytime.textContent = `Temps total passé : ${formatDuration(this.sm.state.statsTracker.playTimeSec)}`;
     }
+    this.renderProfileSwitcher();
     this.el.resetConfirmBox.classList.add('hidden');
     this.el.saveIoArea.classList.add('hidden');
     this.el.saveExportRow.classList.add('hidden');
@@ -1056,7 +1127,9 @@ export class UIController {
     if (this.careerTab === 'stats') {
       const breakdown = this.sm.getMultiplierBreakdown();
       let total = 1;
-      for (const item of breakdown) total *= item.value;
+      for (const item of breakdown) {
+        if (!item.excludeFromManualTotal) total *= item.value;
+      }
       const formatMult = (val) => (val >= 100 ? formatNumber(val, true) : val.toFixed(2).replace('.', ','));
 
       const inc = s.incomeBySource || { manual: 0, auto: 0, events: 0, fraud: 0 };
@@ -1069,7 +1142,7 @@ export class UIController {
       const bestEntries = Object.entries(s.bestTimesByCycle || {});
       const recordsHtml =
         bestEntries.length > 0
-          ? `<div style="margin:0 0 12px;font-size:11.5px;color:var(--ink-muted);font-weight:700;">Records 8,2B : ${bestEntries
+          ? `<div style="margin:0 0 12px;font-size:11.5px;color:var(--ink-muted);font-weight:700;">Records par Cycle : ${bestEntries
               .map(([cy, sec]) => `Cycle ${cy} · ${formatClock(sec)}`)
               .join(' · ')}</div>`
           : '';
@@ -1468,13 +1541,18 @@ export class UIController {
     this.el.hudTps.textContent = `${formatNumber(this.sim.currencyPerSec, true)} / s`;
     this.el.hudRate.textContent = `${formatNumber(this.sim.entriesPerMin, true)} / min`;
     this.el.hudRunEntries.textContent = formatNumber(s.runEntries, true);
+    const scaleMeta = this.sm.getCycleScaleMeta();
     this.el.hudHumanity.textContent = formatHumanityPercent(
       s.lifetimeEntries,
       this.sm.getCyclePopulationGoal()
     );
+    if (this.el.hudHumanityUnit) {
+      this.el.hudHumanityUnit.textContent = scaleMeta.unitLabel;
+    }
 
     if (this.el.gameShell) {
       this.el.gameShell.dataset.era = String(stats.era.index);
+      this.el.gameShell.classList.toggle('blackout-active', b.blackoutTimer > 0);
     }
     if (this.el.eraStepper) {
       for (const stepEl of this.el.eraStepper.children) {
@@ -1499,8 +1577,10 @@ export class UIController {
 
     const { current, next, ratio, nextCeiling } = this.sm.getMilestoneProgress();
     const gradeTitle = current
-      ? isNarrow && current.id === 'humanite'
-        ? 'Humanité 100 %'
+      ? current.id === 'humanite'
+        ? isNarrow
+          ? 'Cycle 100 %'
+          : scaleMeta.victoryTitle
         : current.title
       : 'Citoyen Anonyme';
     this.el.hudGradeName.textContent = gradeTitle;
@@ -1521,6 +1601,12 @@ export class UIController {
     const hasAutobuy = this.sm.getMetaLevel('secretariat_auto') > 0;
     this.el.btnAutobuy.classList.toggle('hidden', !hasAutobuy);
     this.el.btnAutobuy.classList.toggle('active', Boolean(s.settings.autoBuyEnabled));
+
+    if (this.el.btnSpeed && this.el.speedLabel) {
+      const spd = s.gameSpeed || 1;
+      this.el.btnSpeed.classList.toggle('active', spd > 1);
+      this.el.speedLabel.innerHTML = `⚡ ×${spd}<span class="kbd-hint"> (V)</span>`;
+    }
 
     this.renderTutorial(s.onboardingStep);
     this.el.onboardingPill.classList.add('hidden');
@@ -1610,7 +1696,11 @@ export class UIController {
     const novaPct = novaReady ? 100 : Math.max(0, (1 - b.novaCooldownLeft / stats.novaMaxCooldown) * 100);
     this.el.novaFill.style.width = `${novaPct}%`;
 
-    this.el.btnBuymode.textContent = s.buyMode === 'max' ? 'MAX' : `×${s.buyMode}`;
+    if (window.innerWidth <= 420) {
+      this.el.btnBuymode.textContent = s.buyMode === 'max' ? 'MAX' : `×${s.buyMode}`;
+    } else {
+      this.el.btnBuymode.textContent = s.buyMode === 'max' ? 'Achat MAX' : `Achat ×${s.buyMode}`;
+    }
 
     if (b.feverTimer > 0) {
       this.el.dockStatusPill.textContent = 'FIÈVRE TOTALE !';

@@ -281,7 +281,7 @@
       "rarity": "common",
       "icon": "ticket",
       "name": "Subvention mécanique",
-      "description": "Chaque niveau de Taxe accélère la cadence des Bras automatiques de +6 % × niv.",
+      "description": "Chaque niveau de Taxe augmente la cadence et la puissance des Bras auto de +8 % × niv. (cumul exponentiel).",
       "synergyTag": "Taxe → auto"
     },
     {
@@ -482,9 +482,9 @@
         { "id": "clients_habitues", "icon": "megaphone", "name": "Clients habitués", "baseCost": 15, "costGrowth": 1.95, "maxLevel": 5 },
         { "id": "tampon_occasion", "icon": "expand", "name": "Tampon d'occasion", "baseCost": 22, "costGrowth": 2.0, "maxLevel": 5 },
         { "id": "bras_rechange", "icon": "zap", "name": "Bras de rechange", "baseCost": 32, "costGrowth": 2.1, "maxLevel": 5, "requiresColLevels": 2 },
-        { "id": "negociation_taxe", "icon": "ticket", "name": "Négociation fiscale", "baseCost": 18, "costGrowth": 1.75, "maxLevel": 12 },
+        { "id": "negociation_taxe", "icon": "ticket", "name": "Négociation fiscale", "baseCost": 18, "costGrowth": 1.75, "maxLevel": 20 },
         { "id": "encre_depart", "icon": "droplet", "name": "Cartouche d'amorce", "baseCost": 42, "costGrowth": 2.15, "maxLevel": 5, "requiresColLevels": 3 },
-        { "id": "subvention_exponentielle", "icon": "star", "name": "Intérêts composés", "baseCost": 95, "costGrowth": 2.3, "maxLevel": 6, "requiresReforms": 2, "requiresColLevels": 5 },
+        { "id": "subvention_exponentielle", "icon": "star", "name": "Intérêts composés", "baseCost": 95, "costGrowth": 2.3, "maxLevel": 12, "requiresReforms": 2, "requiresColLevels": 5 },
         { "id": "demarrage_foudroyant", "icon": "flame", "name": "Ouverture éclair", "baseCost": 280, "costGrowth": 2.6, "maxLevel": 4, "requiresEra": 2, "requiresColLevels": 8 }
       ]
     },
@@ -492,8 +492,8 @@
       "id": "frappe",
       "title": "Frappe",
       "upgrades": [
-        { "id": "maitrise_poignet", "icon": "stamp", "name": "Maîtrise du poignet", "baseCost": 12, "costGrowth": 1.7, "maxLevel": 12 },
-        { "id": "combo_renforce", "icon": "star", "name": "Combo renforcé", "baseCost": 16, "costGrowth": 1.75, "maxLevel": 8 },
+        { "id": "maitrise_poignet", "icon": "stamp", "name": "Maîtrise du poignet", "baseCost": 12, "costGrowth": 1.7, "maxLevel": 20 },
+        { "id": "combo_renforce", "icon": "star", "name": "Combo renforcé", "baseCost": 16, "costGrowth": 1.75, "maxLevel": 15 },
         { "id": "un_peu_repit", "icon": "pause", "name": "Un peu de répit", "baseCost": 18, "costGrowth": 1.85, "maxLevel": 6 },
         { "id": "reservoir_fievre", "icon": "flame", "name": "Réservoir de fièvre", "baseCost": 24, "costGrowth": 1.85, "maxLevel": 6 },
         { "id": "aspiration_gloups", "icon": "vortex", "name": "Vortex administratif", "baseCost": 55, "costGrowth": 2.2, "maxLevel": 4, "requiresColLevels": 2 },
@@ -508,14 +508,14 @@
       "id": "envergure",
       "title": "Envergure",
       "upgrades": [
-        { "id": "entree_groupe", "icon": "users", "name": "Entrée en groupe", "baseCost": 28, "costGrowth": 2.35, "maxLevel": 8 },
+        { "id": "entree_groupe", "icon": "users", "name": "Entrée en groupe", "baseCost": 28, "costGrowth": 2.35, "maxLevel": 12 },
         { "id": "lignes_bus", "icon": "bus", "name": "Lignes de navettes", "baseCost": 22, "costGrowth": 1.8, "maxLevel": 6 },
         { "id": "invitations_vip", "icon": "crown", "name": "Invitations VIP", "baseCost": 30, "costGrowth": 1.9, "maxLevel": 6 },
-        { "id": "permis_agrandissement", "icon": "maximize", "name": "Permis d'agrandissement", "baseCost": 45, "costGrowth": 2.25, "maxLevel": 5 },
-        { "id": "projet_planetaire", "icon": "globe", "name": "Décret planétaire", "baseCost": 160, "costGrowth": 3.0, "maxLevel": 5, "requiresColLevels": 3 },
+        { "id": "permis_agrandissement", "icon": "maximize", "name": "Permis d'agrandissement", "baseCost": 45, "costGrowth": 2.25, "maxLevel": 10 },
+        { "id": "projet_planetaire", "icon": "globe", "name": "Décret planétaire", "baseCost": 160, "costGrowth": 3.0, "maxLevel": 8, "requiresColLevels": 3 },
         { "id": "douane_turbo", "icon": "truck", "name": "Douane Express", "baseCost": 85, "costGrowth": 2.15, "maxLevel": 5, "requiresColLevels": 4 },
         { "id": "immunite_diplomatique", "icon": "shield", "name": "Protocole Diplomatique", "baseCost": 140, "costGrowth": 2.3, "maxLevel": 4, "requiresEra": 2, "requiresColLevels": 5 },
-        { "id": "bureaux_satellites", "icon": "globe", "name": "Bureaux Satellites", "baseCost": 210, "costGrowth": 2.5, "maxLevel": 5, "requiresEra": 2, "requiresColLevels": 6 },
+        { "id": "bureaux_satellites", "icon": "globe", "name": "Bureaux Satellites", "baseCost": 210, "costGrowth": 2.5, "maxLevel": 10, "requiresEra": 2, "requiresColLevels": 6 },
         { "id": "singularite_cerfa", "icon": "crown", "name": "Singularité Cerfa", "baseCost": 900, "costGrowth": 3.4, "maxLevel": 4, "requiresEra": 4, "requiresColLevels": 10 }
       ]
     },
@@ -525,14 +525,18 @@
       "upgrades": [
         { "id": "validation_lot", "icon": "chevrons", "name": "Validation en lot", "baseCost": 18, "costGrowth": 1.0, "maxLevel": 1 },
         { "id": "secretariat_auto", "icon": "check", "name": "Secrétariat auto", "baseCost": 75, "costGrowth": 1.0, "maxLevel": 1 },
-        { "id": "redevances_brevet", "icon": "seal", "name": "Redevances d'État", "baseCost": 30, "costGrowth": 1.95, "maxLevel": 8 },
+        { "id": "chronometre_ministeriel", "icon": "zap", "name": "Chronomètre Ministériel", "baseCost": 65, "costGrowth": 2.4, "maxLevel": 2, "requiresReforms": 1, "requiresColLevels": 2 },
+        { "id": "redevances_brevet", "icon": "seal", "name": "Redevances d'État", "baseCost": 30, "costGrowth": 1.95, "maxLevel": 15 },
         { "id": "livraison_lourde", "icon": "truck", "name": "Convoi blindé", "baseCost": 48, "costGrowth": 2.1, "maxLevel": 5 },
         { "id": "relance_decret", "icon": "refresh", "name": "Relance de décret", "baseCost": 40, "costGrowth": 2.4, "maxLevel": 3, "requiresColLevels": 2 },
         { "id": "double_majeur", "icon": "crown", "name": "Sceau d'Honneur", "baseCost": 90, "costGrowth": 2.4, "maxLevel": 4, "requiresReforms": 2, "requiresColLevels": 3 },
         { "id": "audit_automatique", "icon": "shield", "name": "Détecteur Automatique", "baseCost": 190, "costGrowth": 2.6, "maxLevel": 3, "requiresEra": 2, "requiresColLevels": 5 },
         { "id": "contrats_galactiques", "icon": "rocket", "name": "Contrats Galactiques", "baseCost": 320, "costGrowth": 2.45, "maxLevel": 5, "requiresEra": 3, "requiresReforms": 3 },
-        { "id": "banque_sceaux", "icon": "seal", "name": "Trésor Impérial", "baseCost": 450, "costGrowth": 2.8, "maxLevel": 5, "requiresEra": 3, "requiresColLevels": 8 },
-        { "id": "surcharge_imperiale", "icon": "crown", "name": "Surcharge Impériale", "baseCost": 250, "costGrowth": 1.42, "maxLevel": 999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 4 }
+        { "id": "banque_sceaux", "icon": "seal", "name": "Trésor Impérial", "baseCost": 450, "costGrowth": 2.8, "maxLevel": 10, "requiresEra": 3, "requiresColLevels": 8 },
+        { "id": "surcharge_imperiale", "icon": "crown", "name": "Surcharge Impériale", "baseCost": 250, "costGrowth": 1.42, "maxLevel": 9999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 4 },
+        { "id": "expansion_infinie", "icon": "maximize", "name": "Envergure Infinie", "baseCost": 220, "costGrowth": 1.38, "maxLevel": 9999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 3 },
+        { "id": "cadence_infinie", "icon": "zap", "name": "Cadence Infinie", "baseCost": 240, "costGrowth": 1.40, "maxLevel": 9999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 3 },
+        { "id": "population_infinie", "icon": "users", "name": "Démographie Infinie", "baseCost": 280, "costGrowth": 1.42, "maxLevel": 9999, "isInfinite": true, "requiresEra": 3, "requiresReforms": 3 }
       ]
     }
   ],

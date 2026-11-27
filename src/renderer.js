@@ -201,45 +201,158 @@ export class GameRenderer {
       sy = (Math.random() - 0.5) * 2 * mag;
     }
 
-    // Rotating planetary wireframe globe
+    // Adaptive Cosmic Centerpiece (Earth / Solar System / Milky Way / Cluster / Multiverse)
+    const scaleMeta = this.sm.getCycleScaleMeta();
+    const cycleGoal = this.sm.getCyclePopulationGoal();
+    const kind = scaleMeta.endingKind || 'earth';
     const introP = Math.min(1, t / 1.1);
     const globeScale = 0.45 + 0.55 * (1 - (1 - introP) ** 3);
     ctx.save();
     ctx.translate(cx + sx, cy + sy);
     ctx.scale(globeScale, globeScale);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#0a0a0a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, globeR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (kind === 'solar') {
+      for (const [orbitR, speed, pR, pCol] of [
+        [globeR * 0.48, 2.2, 5, '#0a0a0a'],
+        [globeR * 0.78, 1.35, 7, '#2563eb'],
+        [globeR * 1.08, 0.85, 8.5, '#e11d48']
+      ]) {
+        ctx.strokeStyle = 'rgba(10, 10, 10, 0.25)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, orbitR, orbitR * 0.62, 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        const a = t * speed + orbitR;
+        const px = Math.cos(a) * orbitR;
+        const py = Math.sin(a) * orbitR * 0.62;
+        const rx = px * Math.cos(0.25) - py * Math.sin(0.25);
+        const ry = px * Math.sin(0.25) + py * Math.cos(0.25);
+        ctx.fillStyle = pCol;
+        ctx.beginPath();
+        ctx.arc(rx, ry, pR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#d97706';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, globeR * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'galaxy') {
+      ctx.strokeStyle = 'rgba(10, 10, 10, 0.22)';
+      ctx.lineWidth = 3;
+      for (let arm = 0; arm < 3; arm += 1) {
+        const baseA = (arm / 3) * Math.PI * 2 + t * 0.65;
+        ctx.beginPath();
+        for (let step = 0; step <= 26; step += 1) {
+          const u = step / 26;
+          const rad = u * globeR * 1.15;
+          const ang = baseA + u * 3.1;
+          const gx = Math.cos(ang) * rad;
+          const gy = Math.sin(ang) * rad * 0.68;
+          if (step === 0) ctx.moveTo(gx, gy);
+          else ctx.lineTo(gx, gy);
+        }
+        ctx.stroke();
+      }
+      for (let s = 0; s < 18; s += 1) {
+        const u = ((s * 0.17) % 0.9) + 0.1;
+        const ang = (s * 1.3) + t * 0.65 + u * 3.1;
+        ctx.fillStyle = s % 3 === 0 ? '#e11d48' : '#d97706';
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * u * globeR * 1.1, Math.sin(ang) * u * globeR * 0.72, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, globeR * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'cluster') {
+      const nodes = [];
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + t * 0.35;
+        nodes.push([Math.cos(a) * globeR * 0.85, Math.sin(a) * globeR * 0.72]);
+      }
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.5)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < nodes.length; i += 1) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(nodes[i][0], nodes[i][1]);
+        const next = nodes[(i + 1) % nodes.length];
+        ctx.lineTo(next[0], next[1]);
+      }
+      ctx.stroke();
+      for (const [nx, ny] of nodes) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0a0a0a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'multiverse') {
+      for (let ring = 0; ring < 4; ring += 1) {
+        ctx.save();
+        ctx.rotate(t * (ring % 2 === 0 ? 0.55 : -0.45) + ring * 0.4);
+        ctx.strokeStyle = ring % 2 === 0 ? '#0a0a0a' : '#d97706';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, globeR * (0.38 + ring * 0.24), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, globeR * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#0a0a0a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, globeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([7, 5]);
-    ctx.beginPath();
-    ctx.arc(0, 0, globeR + 14, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, globeR + 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    ctx.strokeStyle = 'rgba(10, 10, 10, 0.24)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    for (let k = 0; k < 4; k += 1) {
-      const phase = (t * 0.75 + (k * Math.PI) / 4) % Math.PI;
-      const rx = Math.max(4, Math.abs(Math.cos(phase)) * globeR);
-      ctx.moveTo(rx, 0);
-      ctx.ellipse(0, 0, rx, globeR, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(10, 10, 10, 0.24)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let k = 0; k < 4; k += 1) {
+        const phase = (t * 0.75 + (k * Math.PI) / 4) % Math.PI;
+        const rx = Math.max(4, Math.abs(Math.cos(phase)) * globeR);
+        ctx.moveTo(rx, 0);
+        ctx.ellipse(0, 0, rx, globeR, 0, 0, Math.PI * 2);
+      }
+      for (const lat of [-0.5, 0, 0.5]) {
+        const ly = lat * globeR;
+        const hw = Math.sqrt(Math.max(0, globeR * globeR - ly * ly));
+        ctx.moveTo(-hw, ly);
+        ctx.lineTo(hw, ly);
+      }
+      ctx.stroke();
     }
-    for (const lat of [-0.5, 0, 0.5]) {
-      const ly = lat * globeR;
-      const hw = Math.sqrt(Math.max(0, globeR * globeR - ly * ly));
-      ctx.moveTo(-hw, ly);
-      ctx.lineTo(hw, ly);
-    }
-    ctx.stroke();
     ctx.restore();
 
     // Confetti Cerfa sheets & golden sparkles drawn behind the Planetary Seal Crest
@@ -309,13 +422,13 @@ export class GameRenderer {
       ctx.strokeRect(-boxW / 2 + 5, -boxH / 2 + 5, boxW - 10, boxH - 10);
 
       ctx.fillStyle = '#e11d48';
-      ctx.font = `800 ${isPortrait ? 15 : 19}px "Plus Jakarta Sans", sans-serif`;
+      ctx.font = `800 ${isPortrait ? 14 : 18}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('HUMANITÉ VALIDÉE · 100 %', 0, -10);
+      ctx.fillText(scaleMeta.title, 0, -10);
       ctx.fillStyle = '#0a0a0a';
       ctx.font = `800 ${isPortrait ? 12 : 14}px "JetBrains Mono", monospace`;
-      ctx.fillText('8 200 000 000 FORMULAIRES', 0, 14);
+      ctx.fillText(`${formatNumber(cycleGoal, false)} FORMULAIRES`, 0, 14);
       ctx.restore();
     }
 
@@ -494,7 +607,7 @@ export class GameRenderer {
     ctx.fillText(stats.era.shortName.toUpperCase(), 0, 0);
     ctx.restore();
 
-    // Era II+: Stanchions & guide ropes along 3 lanes
+    // Era II+: Stanchions & guide ropes along 3 or 5 lanes
     if (eraIdx >= 1) {
       ctx.strokeStyle =
         eraIdx === 1
@@ -503,7 +616,8 @@ export class GameRenderer {
           ? 'rgba(30, 58, 138, 0.28)'
           : 'rgba(10, 10, 10, 0.22)';
       ctx.lineWidth = 2.2;
-      for (const laneEdge of [-46, 46]) {
+      const laneEdges = stats.stampRadius >= 220 ? [-132, -46, 46, 132] : [-46, 46];
+      for (const laneEdge of laneEdges) {
         const x1 = laneEdge * WALL_TX - 36 * WALL_NX;
         const y1 = laneEdge * WALL_TY - 36 * WALL_NY;
         const x2 = laneEdge * WALL_TX - 210 * WALL_NX;
@@ -1464,21 +1578,22 @@ export class GameRenderer {
       ctx.fillText('?', 7.5, -20.5);
 
       if (this.sim.paperJam?.isBoss && ent.state === 'waiting') {
+        const yStagger = (Math.abs(Math.round(ent.x)) % 2) * 14;
         ctx.save();
         const rejectBoost = this.getWorldLabelBoost();
-        ctx.translate(0, 13.5);
+        ctx.translate(0, 13.5 + yStagger);
         ctx.scale(rejectBoost, rejectBoost);
-        ctx.translate(0, -13.5);
+        ctx.translate(0, -(13.5 + yStagger));
         ctx.fillStyle = '#d97706';
         ctx.strokeStyle = '#0a0a0a';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.roundRect(-36, 7, 72, 13, 6.5);
+        ctx.roundRect(-36, 7 + yStagger, 72, 13, 6.5);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = '800 7.5px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('REJETER -4 PV Ω', 0, 13.8);
+        ctx.fillText('REJETER -4 PV Ω', 0, 13.8 + yStagger);
         ctx.restore();
       }
     } else if (ent.archetype === 'armored') {
@@ -1883,7 +1998,7 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.roundRect(curX - 9, curY - headHeight - 10, 18, 10, 3);
       ctx.fill();
-      ctx.fillStyle = doctrine === 'usine' ? USINE_PAD_COLORS[i] : doctrine === 'brigade' && i === 0 ? '#d97706' : '#e11d48';
+      ctx.fillStyle = doctrine === 'usine' ? USINE_PAD_COLORS[i % USINE_PAD_COLORS.length] : doctrine === 'brigade' && i === 0 ? '#d97706' : '#e11d48';
       ctx.fillRect(curX - 8, curY - headHeight - 2, 16, 3);
       ctx.restore();
     }
@@ -1897,7 +2012,7 @@ export class GameRenderer {
     const chargeProgress = Math.min(1, ratio);
     const inSweetSpot = ratio >= 1 && ratio <= 1.45;
 
-    const sizeMult = Math.min(1.65, 1 + this.sm.getRunLevel('taille') * 0.04);
+    const sizeMult = Math.min(4.6, 0.72 + (stats.stampRadius / 52) * 0.28);
     const mat = stats.era.stampMaterial;
 
     ctx.save();

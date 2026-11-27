@@ -53,6 +53,9 @@
             <span class="autobuy-dot"></span>
             <span>Auto<span class="kbd-hint"> (C)</span></span>
           </button>
+          <button id="btn-speed" class="autobuy-pill speed-pill" type="button" title="Vitesse du jeu (V)">
+            <span id="speed-label">⚡ ×1<span class="kbd-hint"> (V)</span></span>
+          </button>
         </div>
         <div id="posture-popover" class="posture-popover hidden" role="dialog" aria-label="Modes de guichet">
           <div class="popover-head">
@@ -78,7 +81,7 @@
           <span id="hud-rate" class="tabular">0 / min</span>
         </div>
         <div class="sub-stat">Validés (partie) : <strong id="hud-run-entries" class="tabular">0</strong></div>
-        <div class="sub-stat"><strong id="hud-humanity" class="tabular">0,0000 %</strong> de l'humanité</div>
+        <div class="sub-stat"><strong id="hud-humanity" class="tabular">0,0000 %</strong> <span id="hud-humanity-unit">de l'humanité</span></div>
         <div id="hud-seals-row" class="sub-stat hidden">Sceaux : <strong id="hud-seals" class="tabular">0</strong></div>
         <div class="sub-stat">Temps : <strong id="hud-playtime" class="tabular">00:00</strong></div>
         <div id="hud-era-pill" class="era-pill">Ère I · Mairie</div>
@@ -196,7 +199,7 @@
             <span id="nova-fill" class="nova-fill"></span>
             <span id="nova-label" class="nova-label">Nova<span class="kbd-hint"> (A)</span></span>
           </button>
-          <button id="btn-buymode" class="action-chip-btn mode-btn" type="button" title="Quantité d'achat">×1</button>
+          <button id="btn-buymode" class="action-chip-btn mode-btn" type="button" title="Quantité d'achat (M)">Achat ×1</button>
           <button id="btn-dock-info" class="action-chip-btn info-btn" type="button" title="Afficher les descriptions (mobile/PC)">?</button>
         </div>
       </div>
@@ -261,7 +264,7 @@
 
         <div id="doctrine-section-head" class="doctrine-section-head">
           <strong>Style de Cabinet</strong>
-          <span>Choisit la spécialisation de votre prochaine partie (modifiable gratuitement à chaque Réforme).</span>
+          <span>Choisissez la spécialisation de votre prochaine partie (modifiable gratuitement à chaque Réforme).</span>
         </div>
         <div id="ministry-doctrines" class="doctrine-bar"></div>
         <div id="ministry-columns" class="ministry-columns"></div>
@@ -329,10 +332,15 @@
             <li><strong class="pc-only">Clic droit / Touche X / Refuser</strong><strong class="mobile-only">Bouton Refuser</strong> : Rejeter <strong>Fraudeurs</strong> &amp; <strong>Faux VIP</strong></li>
             <li><strong>Cachet Express</strong> : Tamponnez un <strong>véhicule à quai</strong> pendant le déchargement pour libérer la cargaison en bonus (+50 % / Convoi : +2 Sceaux)</li>
             <li><strong class="pc-only">Touche A / Bouton Nova</strong><strong class="mobile-only">Bouton Nova</strong> : Onde globale <strong>Tampo-Nova</strong></li>
-            <li class="pc-only"><strong>1–8 / D / R / C / P / M / H</strong> : Achats / Dossier / Réforme / Auto / Mode / Quantité / Info</li>
+            <li class="pc-only"><strong>1–8 / D / R / C / P / M / V / H</strong> : Achats / Dossier / Réforme / Auto / Mode / Quantité / Vitesse / Info</li>
             <li class="mobile-only"><strong>Bouton Mode &amp; ?</strong> : Changer de mode · lire les fiches</li>
           </ul>
           <button id="btn-replay-tutorial" class="btn-outline-sm tutorial-replay-btn" type="button">Revoir le tutoriel</button>
+        </div>
+
+        <div class="profile-switcher-wrap">
+          <span class="profile-switcher-label">Profils de sauvegarde</span>
+          <div id="profile-switcher" class="profile-switcher"></div>
         </div>
 
         <div class="save-actions">
@@ -388,9 +396,9 @@
     <!-- Modal 6: Humanity 100% Victory -->
     <section id="modal-victory" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victory-heading">
       <div class="dialog-card hud-interactive victory-card">
-        <span class="badge-red">VALIDÉ × 8 200 000 000</span>
+        <span id="victory-badge" class="badge-red">VALIDÉ × 8 200 000 000</span>
         <h2 id="victory-heading">100 % de l'Humanité Tamponnée !</h2>
-        <p class="offline-sub">Chaque habitant de la planète dispose désormais de son formulaire officiel dûment validé à l'encre rouge.</p>
+        <p id="victory-sub" class="offline-sub">Chaque habitant de la planète dispose désormais de son formulaire officiel dûment validé à l'encre rouge.</p>
         <div id="victory-stats" class="offline-stats"></div>
         <div id="victory-mandates" class="victory-mandates"></div>
         <div class="victory-foot">

@@ -166,6 +166,8 @@ async function bootstrapGame() {
       uiController.toggleAutoBuy();
     } else if (ev.key.toLowerCase() === 'm') {
       uiController.cycleBuyMode();
+    } else if (ev.key.toLowerCase() === 'v') {
+      uiController.cycleGameSpeed();
     } else if (ev.key.toLowerCase() === 'h' || ev.key === '?') {
       uiController.toggleInfoMode();
     }
@@ -195,7 +197,7 @@ async function bootstrapGame() {
     const dt = (now - lastTime) / 1000;
     lastTime = now;
 
-    const speed = simulation.cheatSpeedMult || 1;
+    const speed = (stateManager.state.gameSpeed || 1) * (simulation.cheatSpeedMult || 1);
     const totalDt = Math.min(dt, 0.05) * speed;
     const steps = Math.max(1, Math.ceil(totalDt / 0.05));
     const stepDt = totalDt / steps;

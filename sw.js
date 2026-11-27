@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tampon-total-v16';
+const CACHE_NAME = 'tampon-total-v17';
 const SHELL_ASSETS = [
   './',
   './index.html',

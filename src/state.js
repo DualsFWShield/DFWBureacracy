@@ -1,8 +1,35 @@
 import { formatNumber } from './format.js';
 
 const STORAGE_KEY = 'tampon_total_save_v1';
-const GROUP_STEPS = [1, 3, 10, 32, 110, 400, 1500, 5500, 22000];
-const PLANETARY_MULT = [1, 2, 4.5, 11, 28, 75];
+const PROFILE_INDEX_KEY = 'tampon_total_active_profile';
+const GROUP_STEPS = [1, 3, 10, 32, 110, 400, 1500, 5500, 22000, 90000, 380000, 1600000, 6800000];
+const PLANETARY_MULT = [1, 2, 4.5, 11, 28, 75, 220, 680, 2200];
+const CYCLE_SCALES = [
+  {
+    title: 'HUMANITÉ VALIDÉE · 100 %',
+    unitLabel: "de l'humanité",
+    victoryTitle: 'Humanité Entière Validée !',
+    endingKind: 'earth'
+  },
+  {
+    title: 'SYSTÈME SOLAIRE VALIDÉ · 100 %',
+    unitLabel: 'du Système Solaire',
+    victoryTitle: 'Système Solaire Validé !',
+    endingKind: 'solar'
+  },
+  {
+    title: 'VOIE LACTÉE VALIDÉE · 100 %',
+    unitLabel: 'de la Voie Lactée',
+    victoryTitle: 'Voie Lactée Validée !',
+    endingKind: 'galaxy'
+  },
+  {
+    title: 'EMPIRE GALACTIQUE VALIDÉ · 100 %',
+    unitLabel: "de l'Empire Galactique",
+    victoryTitle: 'Empire Galactique Validé !',
+    endingKind: 'cluster'
+  }
+];
 const VALID_POSTURES = ['standard', 'turbo', 'audit'];
 const VALID_DOCTRINES = ['equilibre', 'marteau', 'brigade', 'usine'];
 const VALID_MANDATES = ['classique', 'urgence', 'audit_strict', 'titan'];
@@ -112,6 +139,7 @@ export class GameStateManager {
       }
     }
 
+    this.activeProfile = this.readActiveProfileSlot();
     this.state = this.createDefaultState();
     this.buffs = this.createDefaultBuffs();
     this.listeners = new Set();
@@ -152,6 +180,7 @@ export class GameStateManager {
       bestCombo: 0,
       currentEraIndex: 0,
       buyMode: '1',
+      gameSpeed: 1,
       posture: 'standard',
       doctrine: 'equilibre',
       activeMandate: 'classique',
@@ -358,6 +387,86 @@ export class GameStateManager {
     return true;
   }
 
+  readActiveProfileSlot() {
+    try {
+      const raw = Number(localStorage.getItem(PROFILE_INDEX_KEY));
+      if (raw === 1 || raw === 2 || raw === 3) return raw;
+    } catch {
+      // Ignore storage errors
+    }
+    return 1;
+  }
+
+  getStorageKey(slot = this.activeProfile) {
+    return slot === 1 ? STORAGE_KEY : `${STORAGE_KEY}_slot${slot}`;
+  }
+
+  getProfileSummary(slot) {
+    try {
+      const raw = localStorage.getItem(this.getStorageKey(slot));
+      if (!raw) return { empty: true, slot };
+      const parsed = JSON.parse(raw);
+      return {
+        empty: false,
+        slot,
+        reforms: Math.floor(parsed.reforms || 0),
+        ascensionLevel: Math.floor(parsed.ascensionLevel || 0),
+        seals: Math.floor(parsed.seals || 0),
+        playTimeSec: Math.floor(parsed.statsTracker?.playTimeSec || 0)
+      };
+    } catch {
+      return { empty: true, slot };
+    }
+  }
+
+  switchProfile(slot) {
+    const nextSlot = slot === 2 || slot === 3 ? slot : 1;
+    if (nextSlot === this.activeProfile) return false;
+    this.save();
+    this.activeProfile = nextSlot;
+    try {
+      localStorage.setItem(PROFILE_INDEX_KEY, String(nextSlot));
+    } catch {
+      // Ignore storage errors
+    }
+    this.state = this.createDefaultState();
+    this.buffs = this.createDefaultBuffs();
+    this.load();
+    this.emitChange();
+    return true;
+  }
+
+  getMaxGameSpeed() {
+    const lvl = this.getMetaLevel('chronometre_ministeriel');
+    if (lvl >= 2) return 4;
+    if (lvl >= 1) return 3;
+    return 2;
+  }
+
+  cycleGameSpeed() {
+    const maxSpeed = this.getMaxGameSpeed();
+    const choices = [1, 2, 3, 4].filter((s) => s <= maxSpeed);
+    const idx = choices.indexOf(this.state.gameSpeed || 1);
+    const next = choices[(idx + 1) % choices.length] || 1;
+    this.state.gameSpeed = next;
+    this.save();
+    this.emitChange();
+    return next;
+  }
+
+  getCycleScaleMeta(level = this.state.ascensionLevel || 0) {
+    if (level < CYCLE_SCALES.length) {
+      return CYCLE_SCALES[level];
+    }
+    const multIdx = Math.max(1, level - CYCLE_SCALES.length + 1);
+    return {
+      title: `MULTIVERS #${multIdx} VALIDÉ · 100 %`,
+      unitLabel: `du Multivers #${multIdx}`,
+      victoryTitle: `Multivers #${multIdx} Validé !`,
+      endingKind: 'multiverse'
+    };
+  }
+
   getCyclePopulationGoal(level = this.state.ascensionLevel || 0) {
     return this.data.constants.worldPopulation * (10 ** Math.min(9, level));
   }
@@ -516,10 +625,17 @@ export class GameStateManager {
     const satellitePassiveRate = (m.bureaux_satellites || 0) * 0.15;
     const singularityMult = 3 ** (m.singularite_cerfa || 0);
     const singularityPeopleMult = 1 + (m.singularite_cerfa || 0) * 0.55;
+    const expansionInfinieMult = 1 + (m.expansion_infinie || 0) * 0.12;
+    const cadenceInfinieMult = 1.18 ** (m.cadence_infinie || 0);
+    const populationInfinieMult = 1.35 ** (m.population_infinie || 0);
     const peoplePerEntity =
-      GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * satellitePeopleMult * singularityPeopleMult;
+      GROUP_STEPS[groupIdx] *
+      PLANETARY_MULT[planIdx] *
+      satellitePeopleMult *
+      singularityPeopleMult *
+      populationInfinieMult;
 
-    const stampRadius = 52 + (r.taille || 0) * 10.5;
+    const stampRadius = (52 + (r.taille || 0) * 10.5) * expansionInfinieMult;
 
     const effectiveCombo = this.getEffectiveCombo(b.combo);
     const comboBonusPerPoint = (0.002 + (r.encre || 0) * 0.0012) * (1 + (m.combo_renforce || 0) * 0.18);
@@ -591,26 +707,28 @@ export class GameStateManager {
     const busMult = (1 + 0.5 * this.getDecreeLevel('partenariat_navettes')) * (this.hasSynergy('syn_logistique') ? 1.4 : 1);
 
     const hasUsineSynergy = this.hasSynergy('syn_usine_totale');
-    const autoArmsCount = r.auto > 0 ? Math.min(4, 1 + Math.floor((r.auto - 1) / 3)) : 0;
-    const autoTaxBoost = 1 + this.getDecreeLevel('subvention_auto') * (r.taxe || 0) * 0.06;
+    const autoArmsCount = r.auto > 0 ? Math.min(8, 1 + Math.floor((r.auto - 1) / 3)) : 0;
+    const subventionLvl = this.getDecreeLevel('subvention_auto');
+    const autoTaxBoost =
+      subventionLvl > 0 ? Math.min(1e12, (1 + 0.08 * subventionLvl) ** (r.taxe || 0)) : 1;
     const postureAutoRate = posture === 'turbo' ? 1.3 : posture === 'audit' ? 0.75 : 1;
     const overdriveAutoRate = b.manualOverdriveTimer > 0 ? 1.25 : 1;
     const synergyAutoRate = hasUsineSynergy ? 1.2 : 1;
-    const autoInterval =
+    const rawAutoHitsPerSec =
       r.auto > 0
-        ? Math.max(
-            0.12,
-            1.5 /
-              ((1 + r.auto * 0.25) *
-                autoTaxBoost *
-                postureAutoRate *
-                overdriveAutoRate *
-                doctrineAutoRate *
-                synergyAutoRate *
-                (b.feverTimer > 0 ? 1.75 : 1) *
-                (b.blackoutTimer > 0 ? 0.5 : 1))
-          )
-        : Infinity;
+        ? ((1 + r.auto * 0.25) *
+            autoTaxBoost *
+            postureAutoRate *
+            overdriveAutoRate *
+            doctrineAutoRate *
+            synergyAutoRate *
+            cadenceInfinieMult *
+            (b.feverTimer > 0 ? 1.75 : 1) *
+            (b.blackoutTimer > 0 ? 0.5 : 1)) /
+          1.5
+        : 0;
+    const autoInterval = r.auto > 0 ? Math.max(0.04, 1 / rawAutoHitsPerSec) : Infinity;
+    const autoOverclockMult = r.auto > 0 ? Math.max(1, rawAutoHitsPerSec * autoInterval) : 1;
     const autoCritBonus = hasUsineSynergy ? 0.15 : 0;
 
     const spawnMult =
@@ -621,6 +739,7 @@ export class GameStateManager {
       doctrineSpawnMult;
 
     const spawnRatePerSec = (1.35 + (r.publicite || 0) * 1.15) * spawnMult;
+    const spawnDensityMult = Math.max(1, spawnRatePerSec / 18);
     const walkSpeed =
       (54 + (r.tapis || 0) * 18) *
         (posture === 'turbo' ? 1.35 : 1) *
@@ -738,8 +857,13 @@ export class GameStateManager {
       busMult,
       autoArmsCount,
       autoInterval,
+      autoOverclockMult,
       autoCritBonus,
       spawnRatePerSec,
+      spawnDensityMult,
+      expansionInfinieMult,
+      cadenceInfinieMult,
+      populationInfinieMult,
       walkSpeed,
       critChance,
       critMult,
@@ -805,6 +929,9 @@ export class GameStateManager {
     if (s.imperialOverchargeMult > 1) {
       items.push({ label: 'Surcharge Impériale (∞)', value: s.imperialOverchargeMult });
     }
+    if (s.autoOverclockMult > 1) {
+      items.push({ label: 'Surcadence Bras Auto (auto)', value: s.autoOverclockMult, excludeFromManualTotal: true });
+    }
     if (s.ascensionMult > 1) {
       items.push({ label: `Ascension Planétaire (×${this.state.ascensionLevel})`, value: s.ascensionMult });
     }
@@ -820,25 +947,25 @@ export class GameStateManager {
     return items;
   }
 
-  isRunUpgradeInfinite(id) {
-    return id === 'taxe' && (this.state.currentEraIndex >= 3 || this.state.reforms >= 4);
+  isRunUpgradeInfinite() {
+    return this.state.currentEraIndex >= 3 || this.state.reforms >= 3;
   }
 
   getUpgradeMaxLevel(id) {
     const upg = this.upgradeMap.get(id);
     if (!upg) return 0;
     if (this.isRunUpgradeInfinite(id)) {
-      return 999;
+      return 9999;
     }
-    return upg.baseMax + this.getMetaLevel('permis_agrandissement') * 4;
+    return upg.baseMax + this.getMetaLevel('permis_agrandissement') * 10;
   }
 
   getRunUpgradeCostAt(id, level) {
     const upg = this.upgradeMap.get(id);
     if (!upg) return Infinity;
     let cost =
-      id === 'taxe' && level >= 14
-        ? upg.baseCost * (upg.costGrowth ** 14) * (1.24 ** (level - 14))
+      level >= 16
+        ? upg.baseCost * (upg.costGrowth ** 16) * ((id === 'taxe' ? 1.24 : 1.32) ** (level - 16))
         : upg.baseCost * (upg.costGrowth ** level);
     if (id === 'publicite' && this.getDecreeLevel('guilde_mecaniciens') > 0) {
       const discount = Math.min(0.65, this.getRunLevel('auto') * 0.08 * this.getDecreeLevel('guilde_mecaniciens'));
@@ -858,14 +985,14 @@ export class GameStateManager {
       return { count: 0, totalCost: 0, maxed: true, canAfford: false };
     }
 
-    const limit = mode === 'max' ? max - cur : mode === '10' ? Math.min(10, max - cur) : 1;
+    const limit = mode === 'max' ? Math.min(250, max - cur) : mode === '10' ? Math.min(10, max - cur) : 1;
     let totalCost = 0;
     let count = 0;
 
-    if (mode === 'max') {
+    if (mode === 'max' || mode === '10') {
       while (count < limit) {
         const nextCost = this.getRunUpgradeCostAt(id, cur + count);
-        if (totalCost + nextCost > this.state.currency) break;
+        if (!Number.isFinite(nextCost) || totalCost + nextCost > this.state.currency) break;
         totalCost += nextCost;
         count += 1;
       }
@@ -876,12 +1003,9 @@ export class GameStateManager {
       return { count, totalCost, maxed: false, canAfford: true };
     }
 
-    for (let i = 0; i < limit; i += 1) {
-      totalCost += this.getRunUpgradeCostAt(id, cur + i);
-      count += 1;
-    }
+    totalCost = this.getRunUpgradeCostAt(id, cur);
     return {
-      count,
+      count: 1,
       totalCost,
       maxed: false,
       canAfford: this.state.currency >= totalCost
@@ -1020,7 +1144,7 @@ export class GameStateManager {
       case 'invitations_vip':
         return `Gains VIP ×${(1.5 ** level).toFixed(2).replace('.', ',')} · fréquence accrue`;
       case 'permis_agrandissement':
-        return `Limite d'amélioration +${level * 4} niveaux`;
+        return `Limite d'amélioration +${level * 10} niveaux`;
       case 'projet_planetaire': {
         const idx = Math.min(PLANETARY_MULT.length - 1, level);
         return `Méga-dossiers · valeur ×${(1 + level * 1.5).toFixed(1).replace('.', ',')} · foule ×${PLANETARY_MULT[idx]}`;
@@ -1029,6 +1153,8 @@ export class GameStateManager {
         return 'Achats en continu en maintenant le bouton';
       case 'secretariat_auto':
         return "Achat auto de l'amélioration la moins chère (C)";
+      case 'chronometre_ministeriel':
+        return `Vitesse de jeu débloquée : jusqu'à ×${level >= 2 ? 4 : level >= 1 ? 3 : 2}`;
       case 'redevances_brevet':
         return `Sceaux de réforme +${level * 40} %`;
       case 'livraison_lourde':
@@ -1077,6 +1203,18 @@ export class GameStateManager {
         return `Puits infini · Gains ×${multStr} · Nova -${Math.round(
           (1 - 0.96 ** Math.min(20, level)) * 100
         )} %`;
+      }
+      case 'expansion_infinie':
+        return `Puits infini · Rayon du tampon +${level * 12} %`;
+      case 'cadence_infinie': {
+        const mult = 1.18 ** level;
+        const multStr = mult < 100 ? mult.toFixed(2).replace('.', ',') : formatNumber(mult, true);
+        return `Puits infini · Cadence Bras Auto ×${multStr}`;
+      }
+      case 'population_infinie': {
+        const mult = 1.35 ** level;
+        const multStr = mult < 100 ? mult.toFixed(2).replace('.', ',') : formatNumber(mult, true);
+        return `Puits infini · Citoyens / silhouette ×${multStr}`;
       }
       default:
         return '';
@@ -1329,27 +1467,31 @@ export class GameStateManager {
     if (!this.getMetaLevel('secretariat_auto') || !this.state.settings.autoBuyEnabled) {
       return null;
     }
-    let cheapestId = null;
-    let cheapestCost = Infinity;
-    for (const upg of this.data.runUpgrades) {
-      const lvl = this.getRunLevel(upg.id);
-      if (lvl >= this.getUpgradeMaxLevel(upg.id)) continue;
-      const cost = this.getRunUpgradeCost(upg.id);
-      if (cost <= this.state.currency && cost < cheapestCost) {
-        cheapestCost = cost;
-        cheapestId = upg.id;
+    let lastBoughtId = null;
+    for (let step = 0; step < 10; step += 1) {
+      let cheapestId = null;
+      let cheapestCost = Infinity;
+      for (const upg of this.data.runUpgrades) {
+        const lvl = this.getRunLevel(upg.id);
+        if (lvl >= this.getUpgradeMaxLevel(upg.id)) continue;
+        const cost = this.getRunUpgradeCost(upg.id);
+        if (cost <= this.state.currency && cost < cheapestCost) {
+          cheapestCost = cost;
+          cheapestId = upg.id;
+        }
       }
+      if (!cheapestId || !this.buyRunUpgrade(cheapestId, '1')) {
+        break;
+      }
+      lastBoughtId = cheapestId;
     }
-    if (cheapestId && this.buyRunUpgrade(cheapestId, '1')) {
-      return cheapestId;
-    }
-    return null;
+    return lastBoughtId;
   }
 
   save() {
     this.state.lastSavedAt = Date.now();
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(this.state));
     } catch {
       // Ignore quota errors
     }
@@ -1357,7 +1499,7 @@ export class GameStateManager {
 
   load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(this.getStorageKey());
       if (!raw) return null;
       return this.applyLoadedObject(JSON.parse(raw));
     } catch {
@@ -1385,7 +1527,7 @@ export class GameStateManager {
     const cleanRunUpgrades = { ...base.runUpgrades };
     if (parsed.runUpgrades && typeof parsed.runUpgrades === 'object') {
       for (const upg of this.data.runUpgrades) {
-        cleanRunUpgrades[upg.id] = Math.floor(this.sanitizeNumber(parsed.runUpgrades[upg.id], 0, 0, 999));
+        cleanRunUpgrades[upg.id] = Math.floor(this.sanitizeNumber(parsed.runUpgrades[upg.id], 0, 0, 9999));
       }
     }
 
@@ -1462,6 +1604,7 @@ export class GameStateManager {
       currentEraIndex: Math.floor(this.sanitizeNumber(parsed.currentEraIndex, 0, 0, this.data.eras.length - 1)),
       buyMode: ['1', '10', 'max'].includes(parsed.buyMode) ? parsed.buyMode : '1',
       posture: VALID_POSTURES.includes(parsed.posture) ? parsed.posture : 'standard',
+      gameSpeed: [1, 2, 3, 4].includes(parsed.gameSpeed) ? parsed.gameSpeed : 1,
       doctrine: VALID_DOCTRINES.includes(parsed.doctrine) ? parsed.doctrine : 'equilibre',
       activeMandate: VALID_MANDATES.includes(parsed.activeMandate) ? parsed.activeMandate : 'classique',
       infiniteMode: Boolean(parsed.infiniteMode),
@@ -1554,7 +1697,7 @@ export class GameStateManager {
   }
 
   hardReset() {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(this.getStorageKey());
     this.state = this.createDefaultState();
     this.buffs = this.createDefaultBuffs();
     this.save();

@@ -1,84 +1,143 @@
 const PENTATONIC_TWO_OCTAVES = [
   261.63, 293.66, 329.63, 392.0, 440.0,
-  523.25, 587.33, 659.25, 783.99, 880.0,
-  1046.5, 1174.66, 1318.51, 1567.98, 1760.0
+  523.25, 587.33, 659.25, 783.99, 880.0
 ];
 
 const ERA_THEMES = [
   {
-    bpm: 96,
+    bpm: 84,
     padWave: 'sine',
     bassWave: 'triangle',
     leadWave: 'sine',
-    hatFreq: 6600,
-    chordProg: [
-      [261.63, 329.63, 392.0],
-      [220.0, 261.63, 329.63],
-      [174.61, 220.0, 261.63],
-      [196.0, 246.94, 293.66]
-    ],
-    bass: [130.81, 0, 130.81, 164.81, 110.0, 0, 110.0, 130.81, 87.31, 0, 110.0, 130.81, 98.0, 0, 146.83, 123.47],
-    arp: [523.25, 659.25, 783.99, 659.25, 440.0, 523.25, 659.25, 523.25, 349.23, 440.0, 523.25, 659.25, 392.0, 493.88, 587.33, 783.99]
+    hatFreq: 5200,
+    sectionA: {
+      chordProg: [
+        [261.63, 329.63, 392.0],
+        [220.0, 261.63, 329.63],
+        [174.61, 220.0, 261.63],
+        [196.0, 246.94, 293.66]
+      ],
+      bass: [130.81, 0, 0, 164.81, 110.0, 0, 0, 130.81, 87.31, 0, 110.0, 0, 98.0, 0, 146.83, 0],
+      melody: [523.25, 0, 659.25, 0, 587.33, 0, 440.0, 0, 349.23, 0, 440.0, 523.25, 392.0, 0, 493.88, 0]
+    },
+    sectionB: {
+      chordProg: [
+        [174.61, 220.0, 261.63],
+        [196.0, 246.94, 293.66],
+        [220.0, 261.63, 329.63],
+        [196.0, 293.66, 392.0]
+      ],
+      bass: [87.31, 0, 130.81, 0, 98.0, 0, 146.83, 0, 110.0, 0, 164.81, 0, 98.0, 0, 123.47, 0],
+      melody: [440.0, 0, 523.25, 0, 587.33, 0, 659.25, 0, 523.25, 0, 440.0, 0, 392.0, 0, 440.0, 0]
+    }
   },
   {
-    bpm: 108,
+    bpm: 92,
     padWave: 'triangle',
-    bassWave: 'sawtooth',
-    leadWave: 'triangle',
-    hatFreq: 5900,
-    chordProg: [
-      [293.66, 349.23, 440.0],
-      [261.63, 329.63, 392.0],
-      [233.08, 293.66, 349.23],
-      [220.0, 277.18, 329.63]
-    ],
-    bass: [146.83, 146.83, 0, 174.61, 130.81, 0, 164.81, 196.0, 116.54, 116.54, 0, 146.83, 110.0, 138.59, 164.81, 220.0],
-    arp: [587.33, 698.46, 880.0, 698.46, 523.25, 659.25, 783.99, 659.25, 466.16, 587.33, 698.46, 880.0, 440.0, 554.37, 659.25, 880.0]
-  },
-  {
-    bpm: 118,
-    padWave: 'triangle',
-    bassWave: 'sawtooth',
-    leadWave: 'square',
-    hatFreq: 5100,
-    chordProg: [
-      [220.0, 261.63, 329.63],
-      [196.0, 246.94, 293.66],
-      [174.61, 220.0, 261.63],
-      [164.81, 207.65, 246.94]
-    ],
-    bass: [110.0, 0, 220.0, 110.0, 98.0, 0, 196.0, 98.0, 87.31, 0, 174.61, 87.31, 82.41, 123.47, 164.81, 207.65],
-    arp: [440.0, 523.25, 659.25, 880.0, 392.0, 493.88, 587.33, 783.99, 349.23, 440.0, 523.25, 698.46, 329.63, 415.3, 493.88, 659.25]
-  },
-  {
-    bpm: 126,
-    padWave: 'sawtooth',
-    bassWave: 'sawtooth',
-    leadWave: 'square',
-    hatFreq: 4700,
-    chordProg: [
-      [261.63, 311.13, 392.0],
-      [233.08, 293.66, 349.23],
-      [207.65, 261.63, 311.13],
-      [196.0, 246.94, 293.66]
-    ],
-    bass: [130.81, 130.81, 196.0, 130.81, 116.54, 116.54, 174.61, 116.54, 103.83, 103.83, 155.56, 103.83, 98.0, 146.83, 196.0, 246.94],
-    arp: [523.25, 622.25, 783.99, 1046.5, 466.16, 587.33, 698.46, 932.33, 415.3, 523.25, 622.25, 830.61, 392.0, 493.88, 587.33, 783.99]
-  },
-  {
-    bpm: 134,
-    padWave: 'triangle',
-    bassWave: 'sawtooth',
+    bassWave: 'triangle',
     leadWave: 'sine',
-    hatFreq: 5500,
-    chordProg: [
-      [261.63, 329.63, 392.0],
-      [293.66, 369.99, 440.0],
-      [329.63, 415.3, 493.88],
-      [392.0, 493.88, 587.33]
-    ],
-    bass: [130.81, 196.0, 261.63, 196.0, 146.83, 220.0, 293.66, 220.0, 164.81, 246.94, 329.63, 246.94, 196.0, 293.66, 392.0, 493.88],
-    arp: [659.25, 783.99, 1046.5, 1318.51, 739.99, 880.0, 1174.66, 1479.98, 830.61, 987.77, 1318.51, 1661.22, 987.77, 1174.66, 1567.98, 1975.53]
+    hatFreq: 4800,
+    sectionA: {
+      chordProg: [
+        [293.66, 349.23, 440.0],
+        [261.63, 329.63, 392.0],
+        [233.08, 293.66, 349.23],
+        [220.0, 277.18, 329.63]
+      ],
+      bass: [146.83, 0, 146.83, 174.61, 130.81, 0, 164.81, 0, 116.54, 0, 146.83, 0, 110.0, 0, 164.81, 0],
+      melody: [587.33, 0, 698.46, 0, 659.25, 0, 523.25, 0, 466.16, 0, 587.33, 0, 440.0, 0, 554.37, 0]
+    },
+    sectionB: {
+      chordProg: [
+        [233.08, 293.66, 349.23],
+        [261.63, 329.63, 392.0],
+        [293.66, 349.23, 440.0],
+        [220.0, 261.63, 329.63]
+      ],
+      bass: [116.54, 0, 174.61, 0, 130.81, 0, 196.0, 0, 146.83, 0, 220.0, 0, 110.0, 0, 164.81, 0],
+      melody: [698.46, 0, 587.33, 0, 523.25, 0, 659.25, 0, 783.99, 0, 698.46, 0, 523.25, 0, 440.0, 0]
+    }
+  },
+  {
+    bpm: 98,
+    padWave: 'triangle',
+    bassWave: 'triangle',
+    leadWave: 'triangle',
+    hatFreq: 4400,
+    sectionA: {
+      chordProg: [
+        [220.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66],
+        [174.61, 220.0, 261.63],
+        [164.81, 207.65, 246.94]
+      ],
+      bass: [110.0, 0, 164.81, 110.0, 98.0, 0, 146.83, 98.0, 87.31, 0, 130.81, 87.31, 82.41, 0, 123.47, 0],
+      melody: [440.0, 0, 523.25, 659.25, 587.33, 0, 493.88, 0, 440.0, 0, 523.25, 0, 392.0, 0, 493.88, 0]
+    },
+    sectionB: {
+      chordProg: [
+        [174.61, 220.0, 261.63],
+        [196.0, 246.94, 293.66],
+        [220.0, 261.63, 329.63],
+        [246.94, 293.66, 392.0]
+      ],
+      bass: [87.31, 0, 130.81, 0, 98.0, 0, 146.83, 0, 110.0, 0, 164.81, 0, 123.47, 0, 146.83, 0],
+      melody: [523.25, 0, 659.25, 0, 587.33, 0, 783.99, 0, 659.25, 0, 523.25, 0, 493.88, 0, 587.33, 0]
+    }
+  },
+  {
+    bpm: 104,
+    padWave: 'sine',
+    bassWave: 'triangle',
+    leadWave: 'triangle',
+    hatFreq: 4100,
+    sectionA: {
+      chordProg: [
+        [261.63, 311.13, 392.0],
+        [233.08, 293.66, 349.23],
+        [207.65, 261.63, 311.13],
+        [196.0, 246.94, 293.66]
+      ],
+      bass: [130.81, 0, 196.0, 130.81, 116.54, 0, 174.61, 116.54, 103.83, 0, 155.56, 103.83, 98.0, 0, 146.83, 0],
+      melody: [523.25, 0, 622.25, 0, 587.33, 0, 466.16, 0, 523.25, 0, 622.25, 0, 493.88, 0, 587.33, 0]
+    },
+    sectionB: {
+      chordProg: [
+        [207.65, 261.63, 311.13],
+        [233.08, 293.66, 349.23],
+        [261.63, 311.13, 392.0],
+        [293.66, 349.23, 440.0]
+      ],
+      bass: [103.83, 0, 155.56, 0, 116.54, 0, 174.61, 0, 130.81, 0, 196.0, 0, 146.83, 0, 174.61, 0],
+      melody: [622.25, 0, 783.99, 0, 698.46, 0, 587.33, 0, 523.25, 0, 622.25, 0, 587.33, 0, 698.46, 0]
+    }
+  },
+  {
+    bpm: 110,
+    padWave: 'sine',
+    bassWave: 'triangle',
+    leadWave: 'sine',
+    hatFreq: 4600,
+    sectionA: {
+      chordProg: [
+        [261.63, 329.63, 392.0],
+        [293.66, 369.99, 440.0],
+        [329.63, 415.3, 493.88],
+        [293.66, 369.99, 440.0]
+      ],
+      bass: [130.81, 0, 196.0, 0, 146.83, 0, 220.0, 0, 164.81, 0, 246.94, 0, 146.83, 0, 196.0, 0],
+      melody: [523.25, 0, 659.25, 0, 587.33, 0, 739.99, 0, 659.25, 0, 783.99, 0, 587.33, 0, 659.25, 0]
+    },
+    sectionB: {
+      chordProg: [
+        [220.0, 261.63, 329.63],
+        [246.94, 293.66, 369.99],
+        [261.63, 329.63, 392.0],
+        [293.66, 392.0, 493.88]
+      ],
+      bass: [110.0, 0, 164.81, 0, 123.47, 0, 185.0, 0, 130.81, 0, 196.0, 0, 146.83, 0, 196.0, 0],
+      melody: [659.25, 0, 783.99, 0, 739.99, 0, 587.33, 0, 523.25, 0, 659.25, 0, 587.33, 0, 493.88, 0]
+    }
   }
 ];
 
@@ -97,6 +156,7 @@ export class SoundEngine {
     this.sfxVolume = 0.75;
     this.musicVolume = 0.45;
     this.lastAutoSoundTime = 0;
+    this.lastChimeTime = 0;
     this.lastChargeTickTime = 0;
     this.musicAccumulator = 0;
     this.musicStep = 0;
@@ -211,8 +271,7 @@ export class SoundEngine {
     }
 
     const theme = ERA_THEMES[Math.min(ERA_THEMES.length - 1, Math.max(0, eraIndex))];
-    const energyBoost = feverActive ? 18 : bossActive ? 12 : combo >= 60 ? 6 : 0;
-    const bpm = theme.bpm + energyBoost;
+    const bpm = theme.bpm;
     const stepDur = 60 / bpm / 4;
     this.musicAccumulator += dt;
     if (this.musicAccumulator < stepDur) {
@@ -221,20 +280,23 @@ export class SoundEngine {
     this.musicAccumulator -= stepDur;
 
     const now = this.ctx.currentTime;
+    const isSectionB = Math.floor(this.musicStep / 64) % 2 === 1;
+    const section = isSectionB ? theme.sectionB : theme.sectionA;
     const step = this.musicStep % 16;
-    const barIdx = Math.floor(step / 4);
+    const barIdx = Math.floor((this.musicStep % 64) / 16);
+    const isBreathBar = (Math.floor(this.musicStep / 16) % 8) === 7;
     this.musicStep += 1;
 
     // Layer 1: Warm 4-bar chord pad on beat starts
     if (step % 4 === 0) {
-      const chord = theme.chordProg[barIdx];
+      const chord = section.chordProg[barIdx];
       const padLpf = this.ctx.createBiquadFilter();
       padLpf.type = 'lowpass';
-      padLpf.frequency.value = blackout ? 420 : feverActive ? 1600 : 980;
+      padLpf.frequency.value = blackout ? 380 : feverActive ? 1200 : 880;
       const padGain = this.ctx.createGain();
       padGain.gain.setValueAtTime(0.001, now);
-      padGain.gain.linearRampToValueAtTime(feverActive ? 0.055 : 0.036, now + 0.04);
-      padGain.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 3.8);
+      padGain.gain.linearRampToValueAtTime(feverActive ? 0.045 : 0.032, now + 0.05);
+      padGain.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 3.85);
       padLpf.connect(padGain);
       padGain.connect(this.musicGain);
 
@@ -244,23 +306,23 @@ export class SoundEngine {
         osc.frequency.setValueAtTime(note, now);
         osc.connect(padLpf);
         osc.start(now);
-        osc.stop(now + stepDur * 3.9);
+        osc.stop(now + stepDur * 3.95);
       }
     }
 
     // Layer 2: Dynamic 16-step groove bass
-    const bassFreq = theme.bass[step];
-    if (bassFreq > 0 && (combo >= 15 || feverActive || bossActive || activeArms > 0 || step % 4 === 0)) {
+    const bassFreq = section.bass[step];
+    if (!isBreathBar && bassFreq > 0 && (combo >= 15 || feverActive || bossActive || activeArms > 0 || step % 4 === 0)) {
       const bass = this.ctx.createOscillator();
       const filter = this.ctx.createBiquadFilter();
       const bg = this.ctx.createGain();
       bass.type = theme.bassWave;
       bass.frequency.setValueAtTime(bassFreq, now);
       filter.type = 'lowpass';
-      filter.frequency.value = blackout ? 380 : eraIndex >= 3 ? 1100 : 720;
-      const bassPeak = feverActive || bossActive ? 0.21 : combo >= 15 ? 0.13 : 0.075;
+      filter.frequency.value = blackout ? 360 : eraIndex >= 3 ? 760 : 620;
+      const bassPeak = feverActive || bossActive ? 0.16 : combo >= 15 ? 0.11 : 0.068;
       bg.gain.setValueAtTime(0.001, now);
-      bg.gain.linearRampToValueAtTime(bassPeak, now + 0.008);
+      bg.gain.linearRampToValueAtTime(bassPeak, now + 0.01);
       bg.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.45);
       bass.connect(filter);
       filter.connect(bg);
@@ -269,15 +331,15 @@ export class SoundEngine {
       bass.stop(now + stepDur * 1.55);
     }
 
-    // Layer 3: Kick + Snare + Hi-Hat rhythm
-    if (step % 4 === 0 || ((feverActive || bossActive) && (step === 10 || step === 14))) {
+    // Layer 3: Kick + Snare + Hi-Hat rhythm (paused during 8th-bar breath)
+    if (!isBreathBar && (step % 4 === 0 || ((feverActive || bossActive) && step === 10))) {
       const kick = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       kick.type = 'sine';
-      kick.frequency.setValueAtTime(feverActive ? 132 : 98 + eraIndex * 4, now);
+      kick.frequency.setValueAtTime(feverActive ? 116 : 94 + eraIndex * 3, now);
       kick.frequency.exponentialRampToValueAtTime(36, now + 0.09);
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(feverActive || bossActive ? 0.36 : 0.17, now + 0.004);
+      g.gain.linearRampToValueAtTime(feverActive || bossActive ? 0.28 : 0.15, now + 0.004);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       kick.connect(g);
       g.connect(this.musicGain);
@@ -285,16 +347,16 @@ export class SoundEngine {
       kick.stop(now + 0.12);
     }
 
-    if (this.noiseBuffer && (step === 4 || step === 12) && (combo >= 15 || activeArms > 0 || feverActive || bossActive)) {
+    if (!isBreathBar && this.noiseBuffer && (step === 4 || step === 12) && (combo >= 15 || activeArms > 0 || feverActive || bossActive)) {
       const snare = this.ctx.createBufferSource();
       snare.buffer = this.noiseBuffer;
       const bpf = this.ctx.createBiquadFilter();
       bpf.type = 'bandpass';
-      bpf.frequency.value = blackout ? 950 : 1850;
+      bpf.frequency.value = blackout ? 900 : 1650;
       bpf.Q.value = 1.2;
       const sg = this.ctx.createGain();
       sg.gain.setValueAtTime(0.001, now);
-      sg.gain.linearRampToValueAtTime(feverActive ? 0.16 : 0.085, now + 0.003);
+      sg.gain.linearRampToValueAtTime(feverActive ? 0.11 : 0.068, now + 0.003);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
       snare.connect(bpf);
       bpf.connect(sg);
@@ -303,15 +365,15 @@ export class SoundEngine {
       snare.stop(now + 0.085);
     }
 
-    if (this.noiseBuffer && (feverActive || bossActive || (combo >= 20 && step % 2 === 1) || step === 2 || step === 10)) {
+    if (!isBreathBar && this.noiseBuffer && ((feverActive && step % 2 === 1) || step === 2 || step === 10)) {
       const hat = this.ctx.createBufferSource();
       hat.buffer = this.noiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = blackout ? 3600 : feverActive ? Math.max(4200, theme.hatFreq - 700) : theme.hatFreq;
+      hp.frequency.value = blackout ? 3400 : theme.hatFreq;
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(feverActive ? 0.11 : 0.045, now + 0.002);
+      g.gain.linearRampToValueAtTime(feverActive ? 0.06 : 0.032, now + 0.002);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
       hat.connect(hp);
       hp.connect(g);
@@ -320,23 +382,24 @@ export class SoundEngine {
       hat.stop(now + 0.036);
     }
 
-    // Layer 4: Melodic arpeggio / lead
-    if (feverActive || bossActive || combo >= 60) {
+    // Layer 4: Smooth melodic lead (section-alternating, non-repetitive)
+    const melodyFreq = section.melody[step];
+    if (!isBreathBar && melodyFreq > 0 && (feverActive || bossActive || combo >= 35)) {
       const lead = this.ctx.createOscillator();
       const lpf = this.ctx.createBiquadFilter();
       const lg = this.ctx.createGain();
       lead.type = theme.leadWave;
-      lead.frequency.setValueAtTime(theme.arp[step], now);
+      lead.frequency.setValueAtTime(melodyFreq, now);
       lpf.type = 'lowpass';
-      lpf.frequency.value = blackout ? 780 : eraIndex >= 3 ? 2500 : 1950;
+      lpf.frequency.value = blackout ? 700 : 1450;
       lg.gain.setValueAtTime(0.001, now);
-      lg.gain.linearRampToValueAtTime(feverActive ? 0.12 : 0.07, now + 0.006);
-      lg.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.1);
+      lg.gain.linearRampToValueAtTime(feverActive ? 0.075 : 0.048, now + 0.012);
+      lg.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.45);
       lead.connect(lpf);
       lpf.connect(lg);
       lg.connect(this.musicGain);
       lead.start(now);
-      lead.stop(now + stepDur * 1.2);
+      lead.stop(now + stepDur * 1.55);
     }
   }
 
@@ -346,14 +409,14 @@ export class SoundEngine {
     }
     const nowMs = performance.now();
     if (isAuto) {
-      if (nowMs - this.lastAutoSoundTime < 75) {
+      if (nowMs - this.lastAutoSoundTime < 220) {
         return;
       }
       this.lastAutoSoundTime = nowMs;
     }
 
     const now = this.ctx.currentTime;
-    const gainScale = isAuto ? 0.26 : isSeismic ? 1.0 : 0.8;
+    const gainScale = isAuto ? 0.14 : isSeismic ? 0.95 : 0.78;
     const jitter = (Math.random() - 0.5) * 10;
 
     // Layer 1: Sub-bass desk thud
@@ -448,20 +511,21 @@ export class SoundEngine {
       }
     }
 
-    // Layer 3: 2-octave ascending pentatonic chime
-    if (hitCount > 0 && (!isAuto || Math.random() < 0.3)) {
+    // Layer 3: 2-octave warm pentatonic chime (rate-limited to avoid rapid-fire shrillness)
+    if (hitCount > 0 && !isAuto && nowMs - this.lastChimeTime >= 95) {
+      this.lastChimeTime = nowMs;
       const idx = Math.min(PENTATONIC_TWO_OCTAVES.length - 1, Math.floor(combo / 3) % PENTATONIC_TWO_OCTAVES.length);
       const chime = this.ctx.createOscillator();
       const chimeGain = this.ctx.createGain();
-      chime.type = isCrit ? 'sine' : 'triangle';
-      chime.frequency.setValueAtTime(PENTATONIC_TWO_OCTAVES[idx] * (isCrit ? 1.25 : 1), now + 0.01);
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(PENTATONIC_TWO_OCTAVES[idx] * (isCrit ? 1.125 : 1), now + 0.01);
       chimeGain.gain.setValueAtTime(0.001, now + 0.01);
-      chimeGain.gain.linearRampToValueAtTime((isAuto ? 0.05 : 0.13) * (isCrit ? 1.3 : 1), now + 0.018);
-      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.22 : 0.12));
+      chimeGain.gain.linearRampToValueAtTime(0.085 * (isCrit ? 1.25 : 1), now + 0.018);
+      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.2 : 0.12));
       chime.connect(chimeGain);
       chimeGain.connect(this.sfxGain);
       chime.start(now + 0.01);
-      chime.stop(now + 0.24);
+      chime.stop(now + 0.22);
     }
   }
 

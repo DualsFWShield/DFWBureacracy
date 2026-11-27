@@ -53,7 +53,11 @@ export class GameSimulation {
       { angle: 2.82, timer: 0.4, slamAnim: 0, targetX: -42, targetY: 14 },
       { angle: 2.12, timer: 0.9, slamAnim: 0, targetX: -23, targetY: 38 },
       { angle: 1.42, timer: 1.3, slamAnim: 0, targetX: 7, targetY: 44 },
-      { angle: 0.72, timer: 1.7, slamAnim: 0, targetX: 33, targetY: 29 }
+      { angle: 0.72, timer: 1.7, slamAnim: 0, targetX: 33, targetY: 29 },
+      { angle: 3.52, timer: 0.65, slamAnim: 0, targetX: -40, targetY: -16 },
+      { angle: 0.02, timer: 1.15, slamAnim: 0, targetX: 42, targetY: 1 },
+      { angle: 4.22, timer: 1.55, slamAnim: 0, targetX: -20, targetY: -38 },
+      { angle: 5.62, timer: 1.95, slamAnim: 0, targetX: 34, targetY: -26 }
     ];
 
     this.spawnAccumulator = 0;
@@ -1315,6 +1319,7 @@ export class GameSimulation {
         priorityHits += 1;
       }
       if (isManual) val *= stats.manualMult;
+      if (isAuto && stats.autoOverclockMult > 1) val *= stats.autoOverclockMult;
       if (ent.isBusPassenger) val *= stats.busMult * (ent.convoyMult || 1);
       if (ent.archetype === 'vip') {
         val *= stats.vipMult * vipBoost;
@@ -1351,9 +1356,10 @@ export class GameSimulation {
         }
       }
 
+      const autoPeopleFactor = isAuto ? stats.autoOverclockMult || 1 : 1;
       totalCurrency += val;
-      totalPeople += stats.peoplePerEntity * units * (ent.archetype === 'mega' ? 10 : 1) * (wasArmored ? 4 : 1);
-      validatedCount += units;
+      totalPeople += stats.peoplePerEntity * units * autoPeopleFactor * (ent.archetype === 'mega' ? 10 : 1) * (wasArmored ? 4 : 1);
+      validatedCount += units * autoPeopleFactor;
     }
 
     if (validatedCount > 0) {
@@ -1611,7 +1617,8 @@ export class GameSimulation {
   }
 
   spawnInkParticles(x, y, count, hasPaper) {
-    const allowed = Math.min(count, Math.max(0, 120 - this.particles.length));
+    const speedLod = (this.sm.state.gameSpeed || 1) >= 3 ? 0.5 : 1;
+    const allowed = Math.min(Math.ceil(count * speedLod), Math.max(0, 120 - this.particles.length));
     for (let i = 0; i < allowed; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 75 + Math.random() * 220;
@@ -2156,7 +2163,7 @@ export class GameSimulation {
       this.priorityLane = null;
     }
 
-    const targetZoom = Math.max(this.isPortrait ? 0.42 : 0.46, Math.min(1.06, 112 / Math.max(106, stats.stampRadius * 1.15)));
+    const targetZoom = Math.max(this.isPortrait ? 0.16 : 0.18, Math.min(1.06, 112 / Math.max(106, stats.stampRadius * 1.15)));
     this.cameraZoom += (targetZoom - this.cameraZoom) * Math.min(1, dt * 4);
     this.zoomPunch = Math.max(0, this.zoomPunch - dt * 0.35);
     this.anvilPulse = Math.max(0, this.anvilPulse - dt * 8);
@@ -2285,16 +2292,20 @@ export class GameSimulation {
       }
     }
 
-    this.spawnAccumulator += stats.spawnRatePerSec * dt;
+    this.spawnAccumulator += Math.min(18, stats.spawnRatePerSec) * dt;
     while (this.spawnAccumulator >= 1) {
       this.spawnAccumulator -= 1;
-      const lane = Math.floor(Math.random() * 3) - 1;
+      const useFiveLanes = stats.stampRadius >= 220;
+      const lane = useFiveLanes ? Math.floor(Math.random() * 5) - 2 : Math.floor(Math.random() * 3) - 1;
       const laneOffset = lane * 86 + (Math.random() - 0.5) * 40;
       const depth = 250 + Math.random() * 90;
-      this.spawnCitizen(laneOffset * WALL_TX - depth * WALL_NX, laneOffset * WALL_TY - depth * WALL_NY, {
+      const spawned = this.spawnCitizen(laneOffset * WALL_TX - depth * WALL_NX, laneOffset * WALL_TY - depth * WALL_NY, {
         laneOverride: lane,
         statsOverride: stats
       });
+      if (spawned && stats.spawnDensityMult > 1) {
+        spawned.batchWeight = (spawned.batchWeight || 1) * stats.spawnDensityMult;
+      }
     }
 
     if (stats.satellitePassiveRate > 0 && this.activeEntitiesPerSec > 0) {
@@ -2347,10 +2358,12 @@ export class GameSimulation {
       }
     }
 
-    this.eventTimer -= dt * stats.eventFrequencyMult;
-    if (this.eventTimer <= 0) {
-      this.eventTimer = 25 + Math.random() * 14;
-      this.triggerRandomEvent();
+    if (this.sm.state.onboardingStep >= 4) {
+      this.eventTimer -= dt * stats.eventFrequencyMult;
+      if (this.eventTimer <= 0) {
+        this.eventTimer = 25 + Math.random() * 14;
+        this.triggerRandomEvent();
+      }
     }
 
     if (this.inspectorPending) {
@@ -2499,8 +2512,8 @@ export class GameSimulation {
       arm.slamAnim = Math.max(0, arm.slamAnim - dt * 6);
       arm.timer -= dt;
       if (arm.timer <= 0) {
-        arm.timer = isUsine && i === 1 ? stats.autoInterval * 0.74 : stats.autoInterval;
-        const target = this.findDenseClusterTarget(arm.angle, isUsine && i === 0, stats);
+        arm.timer = isUsine && i % 4 === 1 ? stats.autoInterval * 0.74 : stats.autoInterval;
+        const target = this.findDenseClusterTarget(arm.angle, isUsine && i % 4 === 0, stats);
         if (target) {
           arm.targetX = target.x;
           arm.targetY = target.y;
@@ -2508,9 +2521,9 @@ export class GameSimulation {
           this.executeStampImpact(target.x, target.y, stats.stampRadius * 0.72, {
             isAuto: true,
             isManual: false,
-            bonusCritChance: isUsine && i === 2 ? 0.3 : 0,
-            bonusRicochet: isUsine && i === 3 ? 1 : 0,
-            vipBoost: isUsine && i === 0 ? 1.5 : 1,
+            bonusCritChance: isUsine && i % 4 === 2 ? 0.3 : 0,
+            bonusRicochet: isUsine && i % 4 === 3 ? 1 : 0,
+            vipBoost: isUsine && i % 4 === 0 ? 1.5 : 1,
             statsOverride: stats
           });
           if (
