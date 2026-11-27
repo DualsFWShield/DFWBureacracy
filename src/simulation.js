@@ -6,11 +6,12 @@ const WALL_TY = Math.sin(WALL_ANGLE);
 const WALL_NX = WALL_TY;
 const WALL_NY = -WALL_TX;
 
-const SOFT_MAX_ACTIVE_ENTITIES = 340;
+const SOFT_MAX_ACTIVE_ENTITIES = 145;
 const GRID_CELL = 26;
+const GRID_OFFSET = 512;
 
 /**
- * Core physics, specialized auto arms, Doctrines, 9 Cross-Decree Synergies, Era V Boss, and unified progression.
+ * Core physics, zero-GC crowd compression, specialized auto arms, Doctrines, Boss Ω, and Ending Cinematic.
  */
 export class GameSimulation {
   constructor(stateManager, soundEngine, callbacks = {}) {
@@ -27,7 +28,8 @@ export class GameSimulation {
     this.floatingTexts = [];
     this.pendingEchoes = [];
     this.archiveStacks = [];
-    this.spatialGrid = new Map();
+    this.gridBuckets = new Map();
+    this.usedGridKeys = [];
 
     this.stampPos = { x: 0, y: 0 };
     this.stampTarget = { x: 0, y: 0 };
@@ -58,26 +60,60 @@ export class GameSimulation {
     this.busTimer = 11;
     this.eventTimer = 18;
     this.autoBuyTimer = 0.7;
+    this.satelliteTimer = 0.5;
+    this.autoAuditTimer = 2.0;
+    this.lastAutoFloatTime = 0;
 
     this.paperJam = null;
     this.inspectorPending = null;
     this.inspectorChallenge = null;
+    this.activeClause = null;
+    this.clauseTimer = 14;
+    this.endingAnim = null;
 
     this.trauma = 0;
     this.hitstopTimer = 0;
     this.paused = false;
     this.time = 0;
     this.validationSamples = [];
+    this.activeEntitySamples = [];
     this.currencySamples = [];
     this.entriesPerMin = 0;
+    this.activeEntitiesPerSec = 0;
     this.currencyPerSec = 0;
     this.queuedCount = 0;
+    this.waitingVisualCount = 0;
     this.queuedVipCount = 0;
     this.queuedFraudCount = 0;
     this.queuedFraudInZoneCount = 0;
     this.vortexAngle = 0;
+    this.pendingStarterConvoy = false;
+    this.priorityLane = null;
+    this.priorityLaneTimer = 9;
 
     this.initArchiveSlots();
+  }
+
+  clearSpatialGrid() {
+    for (let i = 0; i < this.usedGridKeys.length; i += 1) {
+      this.gridBuckets.get(this.usedGridKeys[i]).length = 0;
+    }
+    this.usedGridKeys.length = 0;
+  }
+
+  insertIntoSpatialGrid(ent) {
+    const gx = Math.max(0, Math.min(1023, Math.floor(ent.x / GRID_CELL) + GRID_OFFSET));
+    const gy = Math.max(0, Math.min(1023, Math.floor(ent.y / GRID_CELL) + GRID_OFFSET));
+    const key = (gx << 10) | gy;
+    let bucket = this.gridBuckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.gridBuckets.set(key, bucket);
+    }
+    if (bucket.length === 0) {
+      this.usedGridKeys.push(key);
+    }
+    bucket.push(ent);
   }
 
   getOuterRingRadius(stats) {
@@ -133,13 +169,13 @@ export class GameSimulation {
   /**
    * Place archive stacks safely outside Gantry/Meridian rings and clear of Mobile COSMIQUE combo badges.
    */
-  updateArchiveSlotPositions() {
-    const stats = this.sm.computeStats();
+  updateArchiveSlotPositions(statsOverride = null) {
+    const stats = statsOverride || this.sm.computeStats();
     const outerRing = this.getOuterRingRadius(stats);
-    const baseAlong = this.isPortrait ? Math.max(104, outerRing * 0.68) : Math.max(195, outerRing + 46);
-    const baseDepth = this.isPortrait ? Math.max(134, outerRing * 0.90) : Math.max(118, outerRing * 0.56);
+    const baseAlong = this.isPortrait ? Math.max(150, outerRing * 0.88) : Math.max(195, outerRing + 46);
+    const baseDepth = this.isPortrait ? Math.max(86, outerRing * 0.56) : Math.max(118, outerRing * 0.56);
     const colSpacing = this.isPortrait ? 18 : 34;
-    const rowSpacing = this.isPortrait ? 26 : 36;
+    const rowSpacing = this.isPortrait ? 24 : 36;
 
     for (const s of this.archiveStacks) {
       const along = baseAlong + s.col * colSpacing;
@@ -158,16 +194,29 @@ export class GameSimulation {
     this.particles = [];
     this.floatingTexts = [];
     this.pendingEchoes = [];
+    this.clearSpatialGrid();
     this.paperJam = null;
     this.inspectorPending = null;
     this.inspectorChallenge = null;
+    this.activeClause = null;
+    this.clauseTimer = 14;
+    this.endingAnim = null;
     this.validationSamples = [];
+    this.activeEntitySamples = [];
     this.currencySamples = [];
     this.entriesPerMin = 0;
+    this.activeEntitiesPerSec = 0;
     this.currencyPerSec = 0;
+    this.waitingVisualCount = 0;
     this.spawnAccumulator = 0;
-    this.busTimer = 10;
+    this.pendingStarterConvoy = this.sm.getMetaLevel('demarrage_foudroyant') > 0;
+    this.busTimer = this.pendingStarterConvoy ? 0.6 : 10;
+    this.priorityLane = null;
+    this.priorityLaneTimer = 9;
     this.eventTimer = 18;
+    this.satelliteTimer = 0.5;
+    this.autoAuditTimer = 2.0;
+    this.lastAutoFloatTime = 0;
     this.stampPos = { x: 0, y: 0 };
     this.stampTarget = { x: 0, y: 0 };
     this.stampSlamAnim = 0;
@@ -180,6 +229,7 @@ export class GameSimulation {
     this.callbacks.onJamUpdate?.(null);
     this.callbacks.onInspectorPrompt?.(null);
     this.callbacks.onChallengeUpdate?.(null);
+    this.callbacks.onClauseUpdate?.(null);
 
     for (let i = 0; i < 12; i += 1) {
       const lane = (i % 3) - 1;
@@ -238,53 +288,72 @@ export class GameSimulation {
   spawnCitizen(
     x,
     y,
-    { vipOverride = false, golden = false, isBusPassenger = false, mega = false, forceNormal = false, laneOverride = null } = {}
+    {
+      vipOverride = false,
+      golden = false,
+      archetypeOverride = null,
+      isBusPassenger = false,
+      mega = false,
+      forceNormal = false,
+      laneOverride = null,
+      statsOverride = null,
+      quietAudio = false
+    } = {}
   ) {
-    const stats = this.sm.computeStats();
+    const stats = statsOverride || this.sm.computeStats();
     const runEntries = this.sm.state.runEntries;
 
     let archetype = 'citizen';
-    if (golden) {
+    if (archetypeOverride) {
+      archetype = archetypeOverride;
+    } else if (golden) {
       archetype = 'golden';
     } else if (vipOverride || (!forceNormal && Math.random() < stats.vipChance)) {
       archetype = 'vip';
     } else if (!forceNormal && (mega || (this.sm.getMetaLevel('projet_planetaire') > 0 && Math.random() < 0.08))) {
       archetype = 'mega';
-    } else if (!forceNormal && runEntries >= 25 && this.queuedFraudCount < 3 && Math.random() < 0.058) {
+    } else if (!forceNormal && runEntries >= 25 && this.queuedFraudCount < 3 && Math.random() < 0.058 * (stats.ascensionDirective?.fraudRateMult || 1)) {
       archetype = stats.era.index >= 1 && Math.random() < 0.28 ? 'impostor' : 'fraudster';
     } else if (!forceNormal && runEntries >= 15 && Math.random() < 0.075) {
       archetype = 'urgent';
-    } else if (!forceNormal && stats.era.index >= 1 && Math.random() < 0.065) {
+    } else if (!forceNormal && stats.era.index >= 1 && Math.random() < Math.min(0.14, 0.065 + (this.sm.state.ascensionLevel || 0) * 0.02)) {
       archetype = 'armored';
     }
 
     const isBadActor = archetype === 'fraudster' || archetype === 'impostor';
     if (
-      this.entities.length >= SOFT_MAX_ACTIVE_ENTITIES &&
+      (this.entities.length >= SOFT_MAX_ACTIVE_ENTITIES || this.waitingVisualCount >= 115) &&
       archetype !== 'golden' &&
       !isBadActor &&
-      archetype !== 'vip'
+      archetype !== 'vip' &&
+      archetype !== 'armored'
     ) {
+      const addUnits = archetype === 'mega' ? 10 : 1;
       for (let i = this.entities.length - 1; i >= 0; i -= 1) {
         const target = this.entities[i];
         if (target.state === 'waiting' && target.archetype === 'citizen') {
-          target.batchWeight += 1;
+          target.batchWeight += addUnits;
           return target;
         }
       }
       return null;
     }
 
-    if (archetype === 'vip') {
+    if (archetype === 'vip' && !quietAudio) {
       this.sound.playVipChime();
-    } else if (archetype === 'impostor' && !this.sm.state.seenImpostorIntro) {
-      this.sm.state.seenImpostorIntro = true;
-      this.sm.save();
-      this.sound.playEventBell();
-      this.callbacks.onToast?.(
-        'ALERTE ÈRE II : Faux VIP repéré (couronne rouge "?") ! Refusez-le (X / Clic droit), ne le tamponnez pas !',
-        'red'
-      );
+    } else if (archetype === 'impostor') {
+      if (!quietAudio) {
+        this.sound.playImpostorAlert();
+      }
+      if (!this.sm.state.seenImpostorIntro) {
+        this.sm.state.seenImpostorIntro = true;
+        this.sm.save();
+        this.sound.playEventBell();
+        this.callbacks.onToast?.(
+          'ALERTE ÈRE II : Faux VIP repéré (couronne rouge "?") ! Refusez-le (X / Clic droit / touchez-le), ne le tamponnez pas !',
+          'red'
+        );
+      }
     }
 
     const lane = laneOverride !== null ? laneOverride : Math.floor(Math.random() * 3) - 1;
@@ -310,13 +379,14 @@ export class GameSimulation {
           : 7,
       state: 'waiting',
       archetype,
-      hp: archetype === 'armored' ? 2 : 1,
-      maxHp: archetype === 'armored' ? 2 : 1,
+      hp: archetype === 'armored' ? 2 + Math.min(2, Math.floor((this.sm.state.ascensionLevel || 0) / 2)) : 1,
+      maxHp: archetype === 'armored' ? 2 + Math.min(2, Math.floor((this.sm.state.ascensionLevel || 0) / 2)) : 1,
       urgentTimer: archetype === 'urgent' ? 6.0 : 0,
       urgentMax: 6.0,
       batchWeight: 1,
       isBusPassenger,
       isProtester: this.sm.buffs.strikeTimer > 0 && archetype === 'citizen',
+      styleSeed: Math.floor(Math.random() * 3),
       bowlingCharges: 0,
       walkPhase: Math.random() * Math.PI * 2,
       tumbleAngle: 0,
@@ -325,6 +395,7 @@ export class GameSimulation {
       exitLife: 2.0
     };
     this.entities.push(entity);
+    this.waitingVisualCount += 1;
     return entity;
   }
 
@@ -425,6 +496,31 @@ export class GameSimulation {
     this.holdTime = 0;
   }
 
+  cancelCharge() {
+    const wasCharging = (this.pointerDown || this.spaceCharging) && this.holdTime > 0.12 && !this.isSwiping;
+    this.pointerDown = false;
+    this.spaceCharging = false;
+    this.holdTime = 0;
+    this.isSwiping = false;
+    this.hasStampedOnPress = false;
+    this.seismicReadySoundPlayed = false;
+    return wasCharging;
+  }
+
+  findBadActorAt(worldX, worldY, radius) {
+    let best = null;
+    let bestDist = radius;
+    for (const ent of this.entities) {
+      if (ent.state !== 'waiting' || (ent.archetype !== 'fraudster' && ent.archetype !== 'impostor')) continue;
+      const d = Math.hypot(ent.x - worldX, ent.y - worldY);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = ent;
+      }
+    }
+    return best;
+  }
+
   clampStampTarget(wx, wy) {
     const stats = this.sm.computeStats();
     const maxDist = Math.max(245, stats.stampRadius + 55);
@@ -457,13 +553,18 @@ export class GameSimulation {
     goldenHit = false,
     isManual = false,
     countForSingleHit = true,
-    customFeverGain = null
+    customFeverGain = null,
+    isPassiveSatellite = false
   }) {
     const stats = this.sm.computeStats();
     const buffs = this.sm.buffs;
     const comboGain = validatedUnits + comboBonus;
 
-    if (comboGain > 0) {
+    if (!isPassiveSatellite && validatedUnits > 0) {
+      this.activeEntitySamples.push({ t: this.time, count: validatedUnits });
+    }
+
+    if (!isPassiveSatellite && comboGain > 0) {
       const vipLvl = this.sm.getDecreeLevel('protocole_vip');
       const vipComboBonus = vipCount * (vipLvl > 0 ? 12 * vipLvl : 2);
       buffs.combo += comboGain + vipComboBonus;
@@ -555,7 +656,7 @@ export class GameSimulation {
     }
   }
 
-  triggerReject(worldX = null, worldY = null) {
+  triggerReject(worldX = null, worldY = null, { autoOnlyOrdinary = false } = {}) {
     if (this.paused) return false;
     this.sound.unlock();
     const stats = this.sm.computeStats();
@@ -566,7 +667,9 @@ export class GameSimulation {
     let anyBadWaiting = false;
 
     for (const ent of this.entities) {
-      const isBad = ent.archetype === 'fraudster' || ent.archetype === 'impostor';
+      const isBad = autoOnlyOrdinary
+        ? ent.archetype === 'fraudster'
+        : ent.archetype === 'fraudster' || ent.archetype === 'impostor';
       if (ent.state !== 'waiting' || !isBad) continue;
       anyBadWaiting = true;
       if (worldX !== null) {
@@ -585,9 +688,11 @@ export class GameSimulation {
     }
 
     if (!best) {
-      this.sound.playReject(false);
-      if (anyBadWaiting && worldX === null) {
-        this.addFloatingText(0, -54, "Attendez qu'il approche du guichet !", '#d97706', 1.0);
+      if (!autoOnlyOrdinary) {
+        this.sound.playReject(false);
+        if (anyBadWaiting && worldX === null) {
+          this.addFloatingText(0, -54, "Attendez qu'il approche du guichet !", '#d97706', 1.0);
+        }
       }
       return false;
     }
@@ -603,7 +708,8 @@ export class GameSimulation {
     best.tumbleSpin = (Math.random() - 0.5) * 20;
 
     buffs.auditStreak = Math.min(5, buffs.auditStreak + 1);
-    let directSeals = (isImpostor ? 2 : 0) + chasseurLvl;
+    const impostorSealMult = stats.ascensionDirective?.impostorSealMult || 1;
+    let directSeals = (isImpostor ? 2 * impostorSealMult : 0) + chasseurLvl;
     if (this.sm.state.doctrine === 'brigade') {
       buffs.rejectSealCounter += 1;
       if (buffs.rejectSealCounter % 2 === 0) directSeals += 1;
@@ -658,6 +764,7 @@ export class GameSimulation {
     );
     this.sound.playReject(true);
     this.checkDailyProgress('frauds', 1);
+    this.advanceClause('rejets', 1);
 
     this.applyValidationProgression({
       validatedUnits: 0,
@@ -683,6 +790,9 @@ export class GameSimulation {
     buffs.novaCooldownLeft = stats.novaMaxCooldown;
     this.sm.state.statsTracker.novasUsed += 1;
     this.checkDailyProgress('novas', 1);
+    if (this.sm.state.onboardingStep === 0) {
+      this.sm.state.onboardingStep = 1;
+    }
 
     if (this.paperJam) {
       this.hitPaperJam(5, true);
@@ -746,6 +856,7 @@ export class GameSimulation {
       const ricochetCap = baseRicochet + (ent.isBusPassenger && hasLogistique ? 1 : 0);
       this.launchValidatedEntity(ent, 0, 0, true, ricochetCap);
       let val = stats.baseEntityValue * stats.manualMult * critFactor * units;
+      if (this.priorityLane !== null && ent.lane === this.priorityLane) val *= 2.5;
       if (ent.isBusPassenger) val *= stats.busMult * (ent.convoyMult || 1);
       if (ent.archetype === 'vip') {
         val *= stats.vipMult;
@@ -796,7 +907,7 @@ export class GameSimulation {
     return true;
   }
 
-  triggerManualStamp(x, y, { isSeismic = false, isEcho = false, perfectRelease = false } = {}) {
+  triggerManualStamp(x, y, { isSeismic = false, isEcho = false, perfectRelease = false, isQuantum = false } = {}) {
     const buffs = this.sm.buffs;
     const stats = this.sm.computeStats();
     const perfectHit = Boolean(isSeismic && perfectRelease);
@@ -810,7 +921,7 @@ export class GameSimulation {
       this.checkDailyProgress('totalStamps', 1);
 
       if (perfectHit) {
-        buffs.manualOverdriveTimer = Math.max(buffs.manualOverdriveTimer, 6.0);
+        buffs.manualOverdriveTimer = Math.max(buffs.manualOverdriveTimer, stats.overdriveDuration);
         this.checkDailyProgress('perfects', 1);
       }
 
@@ -880,8 +991,15 @@ export class GameSimulation {
       isManual: true,
       isSeismic,
       isEcho,
-      perfectHit
+      perfectHit,
+      customValueMult: isQuantum ? 3 : 1,
+      statsOverride: stats
     });
+
+    if (isQuantum) {
+      this.spawnShockwave(x, y, hitRadius * 1.65, '#d97706', 4);
+      this.addFloatingText(x, y - 56, 'RÉSONANCE ×3 !', '#d97706', 1.24);
+    }
 
     if (!isEcho && !isSeismic) {
       const dblLvl = this.sm.getDecreeLevel('double_tampon');
@@ -897,6 +1015,14 @@ export class GameSimulation {
             delay: 0.11 * (e + 1)
           });
         }
+      }
+      if (stats.quantumEchoChance > 0 && Math.random() < stats.quantumEchoChance) {
+        this.pendingEchoes.push({
+          x: x + (Math.random() - 0.5) * 14,
+          y: y + (Math.random() - 0.5) * 14,
+          delay: 0.09,
+          isQuantum: true
+        });
       }
     }
 
@@ -915,10 +1041,12 @@ export class GameSimulation {
       perfectHit = false,
       bonusCritChance = 0,
       bonusRicochet = 0,
-      vipBoost = 1
+      vipBoost = 1,
+      customValueMult = 1,
+      statsOverride = null
     } = {}
   ) {
-    const stats = this.sm.computeStats();
+    const stats = statsOverride || this.sm.computeStats();
     const buffs = this.sm.buffs;
 
     const effCritChance = Math.min(
@@ -1014,6 +1142,7 @@ export class GameSimulation {
     let goldenHit = false;
     let urgentHits = 0;
     let vipCount = 0;
+    let priorityHits = 0;
 
     const tapisGlissantLvl = this.sm.getDecreeLevel('tapis_glissant');
     const baseRicochet = tapisGlissantLvl > 0 ? tapisGlissantLvl * (1 + Math.floor(this.sm.getRunLevel('tapis') / 3)) : 0;
@@ -1037,7 +1166,11 @@ export class GameSimulation {
       const ricochetCap = baseRicochet + bonusRicochet + (ent.isBusPassenger && hasLogistique ? 1 : 0);
       this.launchValidatedEntity(ent, x, y, isSeismic, ricochetCap);
 
-      let val = stats.baseEntityValue * critMult * seismicMult * denseBonus * perfectMult * units;
+      let val = stats.baseEntityValue * critMult * seismicMult * denseBonus * perfectMult * customValueMult * units;
+      if (this.priorityLane !== null && ent.lane === this.priorityLane) {
+        val *= 2.5;
+        priorityHits += 1;
+      }
       if (isManual) val *= stats.manualMult;
       if (ent.isBusPassenger) val *= stats.busMult * (ent.convoyMult || 1);
       if (ent.archetype === 'vip') {
@@ -1063,6 +1196,7 @@ export class GameSimulation {
     if (validatedCount > 0) {
       this.applyValidationProgression({
         validatedUnits: validatedCount,
+        comboBonus: priorityHits * 2,
         totalPeople,
         currency: totalCurrency,
         source: isAuto ? 'auto' : 'manual',
@@ -1079,21 +1213,33 @@ export class GameSimulation {
         ? 'SISMIQUE '
         : denseBonus > 1
         ? `BONDÉ ×${denseBonus} `
+        : priorityHits > 0
+        ? 'VOIE ×2,5 '
         : isCrit && isManual
         ? 'CRIT '
         : '';
 
-      this.addFloatingText(
-        x + (Math.random() - 0.5) * 40,
-        y - 44,
-        `${prefix}+${formatNumber(totalCurrency, true)}`,
-        color,
-        perfectHit || isCrit || isSeismic ? 1.18 : 0.94
-      );
+      const shouldShowFloat =
+        !isAuto || (this.time - this.lastAutoFloatTime >= 0.3 && this.floatingTexts.length < 6);
+      if (shouldShowFloat) {
+        if (isAuto) this.lastAutoFloatTime = this.time;
+        this.addFloatingText(
+          x + (Math.random() - 0.5) * 40,
+          y - 44,
+          `${prefix}+${formatNumber(totalCurrency, true)}`,
+          color,
+          perfectHit || isCrit || isSeismic ? 1.18 : 0.94
+        );
+      }
 
       if (perfectHit) {
         this.spawnShockwave(x, y, radius * 1.35, '#d97706', 3.5);
         this.sound.playVipChime();
+      }
+      if (isManual) {
+        this.advanceClause('combo_burst', validatedCount);
+        if (priorityHits > 0) this.advanceClause('voie_express', priorityHits);
+        if (perfectHit) this.advanceClause('parfaits', 1);
       }
     }
 
@@ -1201,15 +1347,16 @@ export class GameSimulation {
       for (let i = 0; i < this.inkDecals.length; i += 1) {
         if (this.inkDecals[i].label) labeledCount += 1;
       }
-      if (labeledCount > 16) {
+      if (labeledCount > 12) {
         const firstIdx = this.inkDecals.findIndex((d) => Boolean(d.label));
         if (firstIdx !== -1) this.inkDecals.splice(firstIdx, 1);
       }
     }
-    if (this.inkDecals.length > 38) this.inkDecals.shift();
+    while (this.inkDecals.length > 24) this.inkDecals.shift();
   }
 
   spawnShockwave(x, y, maxRadius, color, lineWidth = 2) {
+    if (this.shockwaves.length >= 16) this.shockwaves.shift();
     this.shockwaves.push({
       x,
       y,
@@ -1223,7 +1370,8 @@ export class GameSimulation {
   }
 
   spawnInkParticles(x, y, count, hasPaper) {
-    for (let i = 0; i < count; i += 1) {
+    const allowed = Math.min(count, Math.max(0, 120 - this.particles.length));
+    for (let i = 0; i < allowed; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 75 + Math.random() * 220;
       const isPaper = hasPaper && i % 3 === 0;
@@ -1244,6 +1392,19 @@ export class GameSimulation {
   }
 
   addFloatingText(x, y, text, color = '#0a0a0a', scale = 1) {
+    const statusTags = ['ENCRE DORÉE', 'MODE FIÈVRE', 'VORTEX ADMINISTRATIF'];
+    const tag = statusTags.find((prefix) => text.startsWith(prefix));
+    if (tag) {
+      const existing = this.floatingTexts.find((ft) => ft.text.startsWith(tag));
+      if (existing) {
+        existing.text = text;
+        existing.y = y;
+        existing.vy = -40;
+        existing.life = existing.maxLife;
+        return;
+      }
+    }
+
     let adjustedY = y;
     for (let attempt = 0; attempt < 7; attempt += 1) {
       const clash = this.floatingTexts.some(
@@ -1263,7 +1424,7 @@ export class GameSimulation {
       life: 0.85,
       maxLife: 0.85
     });
-    if (this.floatingTexts.length > 36) this.floatingTexts.shift();
+    while (this.floatingTexts.length > 20) this.floatingTexts.shift();
   }
 
   spawnGoldenCourier() {
@@ -1276,9 +1437,9 @@ export class GameSimulation {
     }
   }
 
-  spawnBus(isHeavyConvoy = false) {
+  spawnBus(isHeavyConvoy = false, forceStarter = false) {
     const stats = this.sm.computeStats();
-    const tier = isHeavyConvoy ? 4 : stats.busTier;
+    const tier = isHeavyConvoy ? 4 : Math.max(forceStarter ? 1 : 0, stats.busTier);
     if (tier === 0) return;
 
     const bays = this.getBayPositions(stats);
@@ -1317,10 +1478,15 @@ export class GameSimulation {
 
     const stats = this.sm.computeStats();
     const buffs = this.sm.buffs;
-    const expressBonus = vehicle.isHeavyConvoy ? 2.0 : 1.5;
+    const expressBonus = (vehicle.isHeavyConvoy ? 2.0 : 1.5) * stats.expressSealMult;
     const spawnVisuals = Math.min(rem, 16);
     const baseWeight = Math.floor(rem / spawnVisuals);
     const extraWeight = rem % spawnVisuals;
+
+    if (stats.expressCooldownCut > 0) {
+      this.busTimer = Math.max(0.25, this.busTimer * (1 - stats.expressCooldownCut));
+      buffs.heavyConvoyTimer = Math.max(1, buffs.heavyConvoyTimer * (1 - stats.expressCooldownCut));
+    }
 
     for (let i = 0; i < spawnVisuals; i += 1) {
       const ang = (i / spawnVisuals) * Math.PI * 2;
@@ -1329,7 +1495,8 @@ export class GameSimulation {
       const ent = this.spawnCitizen(sx, sy, {
         isBusPassenger: true,
         vipOverride: vehicle.isHeavyConvoy ? Math.random() < 0.55 : Math.random() < 0.12,
-        laneOverride: vehicle.side
+        laneOverride: vehicle.side,
+        statsOverride: stats
       });
       if (ent) {
         ent.convoyMult = (vehicle.convoyMult || 1) * expressBonus;
@@ -1340,6 +1507,7 @@ export class GameSimulation {
     this.sm.state.statsTracker.expressConvoysSealed += 1;
     buffs.comboDecayTimer = stats.comboDecayDuration;
 
+    const bonusTag = expressBonus.toFixed(1).replace('.0', '').replace('.', ',');
     if (vehicle.isHeavyConvoy) {
       this.sm.state.seals += 2;
       buffs.combo += 16;
@@ -1349,9 +1517,13 @@ export class GameSimulation {
         buffs.feverGauge = Math.min(100, buffs.feverGauge + 25);
         if (buffs.feverGauge >= 100) this.activateFeverMode(stats);
       }
-      this.addFloatingText(vehicle.x, vehicle.y - 42, 'CONVOI SCELLÉ ! ×2 · +2 Sceaux', '#d97706', 1.28);
+      this.addFloatingText(vehicle.x, vehicle.y - 42, `CONVOI SCELLÉ ! ×${bonusTag} · +2 Sceaux`, '#d97706', 1.28);
       this.spawnShockwave(vehicle.x, vehicle.y, isSeismic ? 165 : 140, '#d97706', 4);
     } else {
+      const bonusSeals = stats.ascensionDirective?.expressBonusSeals || 0;
+      if (bonusSeals > 0) {
+        this.sm.state.seals += bonusSeals;
+      }
       buffs.combo += 10;
       if (buffs.feverTimer > 0) {
         buffs.feverTimer = Math.min(stats.feverMaxCap, buffs.feverTimer + 1.2);
@@ -1359,7 +1531,13 @@ export class GameSimulation {
         buffs.feverGauge = Math.min(100, buffs.feverGauge + 15);
         if (buffs.feverGauge >= 100) this.activateFeverMode(stats);
       }
-      this.addFloatingText(vehicle.x, vehicle.y - 40, 'CACHET EXPRESS ! ×1,5', '#e11d48', 1.18);
+      this.addFloatingText(
+        vehicle.x,
+        vehicle.y - 40,
+        `CACHET EXPRESS ! ×${bonusTag}${bonusSeals > 0 ? ` · +${bonusSeals} Sceau${bonusSeals > 1 ? 'x' : ''}` : ''}`,
+        '#e11d48',
+        1.18
+      );
       this.spawnShockwave(vehicle.x, vehicle.y, isSeismic ? 135 : 110, '#e11d48', 3.5);
     }
 
@@ -1367,6 +1545,7 @@ export class GameSimulation {
       this.sm.state.bestCombo = Math.floor(buffs.combo);
     }
     this.checkDailyProgress('bestCombo', Math.floor(buffs.combo));
+    this.advanceClause('express_seal', 1);
     this.addInkDecal(vehicle.x, vehicle.y, 26, true, 'DOUANE');
     this.spawnInkParticles(vehicle.x, vehicle.y, 18, true);
     this.sound.playVipChime();
@@ -1395,9 +1574,12 @@ export class GameSimulation {
       const burstReward = Math.ceil(burstCount * stats.baseEntityValue * (isBoss ? 6 : 2.8));
       const burstPeople = burstCount * stats.peoplePerEntity;
 
+      const bossMult = stats.ascensionDirective?.bossSupremeMult || 6;
+      const bossSeals = 15 * (bossMult >= 8 ? 2 : 1);
       if (isBoss) {
         this.sm.buffs.supremeDecreeTimer = 15 * stats.eventDurationMult;
-        this.sm.state.seals += 15;
+        this.sm.state.seals += bossSeals;
+        this.sm.state.statsTracker.bossesDefeated += 1;
       }
 
       this.applyValidationProgression({
@@ -1419,7 +1601,7 @@ export class GameSimulation {
       this.addFloatingText(
         x,
         y - 50,
-        isBoss ? `MÉGA-AUDIT VAINCU ! DÉCRET ×6 +15 SCEAUX` : `BOURRAGE DÉBLOQUÉ +${formatNumber(burstReward, true)}`,
+        isBoss ? `MÉGA-AUDIT VAINCU ! DÉCRET ×${bossMult} +${bossSeals} SCEAUX` : `BOURRAGE DÉBLOQUÉ +${formatNumber(burstReward, true)}`,
         isBoss ? '#d97706' : '#e11d48',
         1.3
       );
@@ -1427,7 +1609,7 @@ export class GameSimulation {
       if (!this.sm.state.settings.reducedMotion) this.trauma = 0.9;
       this.callbacks.onToast?.(
         isBoss
-          ? 'MÉGA-AUDIT Ω VAINCU ! Décret Suprême ×6 (15 s) + 15 Sceaux !'
+          ? `MÉGA-AUDIT Ω VAINCU ! Décret Suprême ×${bossMult} (15 s) + ${bossSeals} Sceaux !`
           : 'Bourrage Cerfa-9999 pulvérisé ! Pluie de Timbres !',
         'red'
       );
@@ -1455,10 +1637,15 @@ export class GameSimulation {
     } else if (picked === 'mega_boss' && !this.paperJam) {
       const bossHp = 14 + stats.autoArmsCount * 5;
       this.paperJam = { x: 0, y: 34, hp: bossHp, maxHp: bossHp, hitAnim: 0, autoHitCooldown: 0, isBoss: true };
-      for (let i = 0; i < 2; i += 1) {
-        const escort = this.spawnCitizen((i === 0 ? -1 : 1) * 45, 55, { vipOverride: false, forceNormal: true });
+      const escortCount = 2 + (stats.ascensionDirective?.bossExtraEscorts || 0);
+      for (let i = 0; i < escortCount; i += 1) {
+        const spread = (i - (escortCount - 1) * 0.5) * 44;
+        const escort = this.spawnCitizen(spread, 55, {
+          archetypeOverride: 'impostor',
+          quietAudio: i > 0,
+          statsOverride: stats
+        });
         if (escort) {
-          escort.archetype = 'impostor';
           escort.isBossEscort = true;
         }
       }
@@ -1467,9 +1654,11 @@ export class GameSimulation {
         this.sm.save();
       }
       for (let a = 0; a < 3; a += 1) {
-        const arm = this.spawnCitizen((a - 1) * 32, 70, { forceNormal: true });
+        const arm = this.spawnCitizen((a - 1) * 32, 70, {
+          archetypeOverride: 'armored',
+          statsOverride: stats
+        });
         if (arm) {
-          arm.archetype = 'armored';
           arm.hp = 2;
           arm.maxHp = 2;
         }
@@ -1515,7 +1704,170 @@ export class GameSimulation {
     }
   }
 
+  spawnFraudActor(stats) {
+    const lane = Math.floor(Math.random() * 3) - 1;
+    const laneOffset = lane * 86 + (Math.random() - 0.5) * 32;
+    const depth = 230;
+    const targetType = stats.era.index >= 1 && Math.random() < 0.45 ? 'impostor' : 'fraudster';
+    return this.spawnCitizen(laneOffset * WALL_TX - depth * WALL_NX, laneOffset * WALL_TY - depth * WALL_NY, {
+      archetypeOverride: targetType,
+      laneOverride: lane,
+      statsOverride: stats
+    });
+  }
+
+  spawnMinisterialClause(stats) {
+    const pool = [
+      { type: 'voie_express', title: 'Tamponner 8 dossiers sur la Voie Express', target: 8, timeLeft: 18 },
+      { type: 'parfaits', title: 'Réussir 2 Frappes Parfaites ×2', target: 2, timeLeft: 18 },
+      { type: 'combo_burst', title: 'Valider 35 dossiers manuellement', target: 35, timeLeft: 18 }
+    ];
+    if (stats.busTier > 0) {
+      pool.push({ type: 'express_seal', title: 'Sceller 1 véhicule (Cachet Express)', target: 1, timeLeft: 20 });
+    }
+    if (this.queuedFraudCount > 0 || stats.era.index >= 2) {
+      pool.push({ type: 'rejets', title: 'Refuser 2 Fraudeurs / Faux VIP', target: 2, timeLeft: 20 });
+    }
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    this.activeClause = {
+      type: chosen.type,
+      title: chosen.title,
+      target: chosen.target,
+      count: 0,
+      timeLeft: chosen.timeLeft,
+      maxTime: chosen.timeLeft,
+      midSpawnDone: false
+    };
+    if (chosen.type === 'rejets') {
+      const missing = Math.max(0, 2 - this.queuedFraudCount);
+      for (let k = 0; k < missing; k += 1) {
+        this.spawnFraudActor(stats);
+      }
+    }
+    this.sound.playEventBell();
+    this.callbacks.onClauseUpdate?.(this.activeClause);
+  }
+
+  advanceClause(type, amount = 1) {
+    if (!this.activeClause || this.activeClause.type !== type || amount <= 0) return;
+    this.activeClause.count = Math.min(this.activeClause.target, this.activeClause.count + amount);
+    if (this.activeClause.count >= this.activeClause.target) {
+      const stats = this.sm.computeStats();
+      const buffs = this.sm.buffs;
+      const sealReward = Math.round(6 * (stats.era.index + 1) * (stats.ascensionDirective?.clauseRewardMult || 1));
+      this.sm.state.seals += sealReward;
+      this.sm.state.statsTracker.clausesCompleted += 1;
+      this.checkAchievementsHook();
+      buffs.manualOverdriveTimer = Math.max(buffs.manualOverdriveTimer, 6);
+      if (buffs.feverTimer <= 0) {
+        buffs.feverGauge = Math.min(100, buffs.feverGauge + 35);
+        if (buffs.feverGauge >= 100) {
+          this.activateFeverMode(stats);
+        }
+      }
+      this.sound.playClauseComplete();
+      this.addFloatingText(0, -68, `CLAUSE VALIDÉE ! +${sealReward} Sceaux`, '#d97706', 1.28);
+      this.callbacks.onToast?.(`Clause Ministérielle validée ! +${sealReward} Sceaux & Cadence d'Or !`, 'red');
+      this.activeClause = null;
+      this.clauseTimer = 24;
+      this.callbacks.onClauseUpdate?.(null);
+      return;
+    }
+    this.callbacks.onClauseUpdate?.(this.activeClause);
+  }
+
+  startEndingAnimation({ isReplay = false } = {}) {
+    this.setPaused(true);
+    this.sm.state.endingSeen = true;
+    this.sm.save();
+    this.endingAnim = {
+      active: true,
+      t: 0,
+      impactDone: false,
+      modalShown: false,
+      isReplay,
+      confetti: []
+    };
+    this.callbacks.onEndingStart?.();
+    this.sound.playVictorySymphony();
+  }
+
+  populateEndingConfetti(count) {
+    if (!this.endingAnim) return;
+    for (let i = 0; i < count; i += 1) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 85 + Math.random() * 290;
+      this.endingAnim.confetti.push({
+        dx: (Math.random() - 0.5) * 40,
+        dy: (Math.random() - 0.5) * 30,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 120,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 10,
+        size: 5 + Math.random() * 6,
+        isGold: i % 3 === 0,
+        isPaper: i % 2 === 0
+      });
+    }
+  }
+
+  updateEndingAnimation(rawDt) {
+    const anim = this.endingAnim;
+    if (!anim || !anim.active) return;
+    const dt = Math.min(rawDt, 0.05);
+    anim.t += dt;
+    this.trauma = Math.max(0, this.trauma - dt * 2.4);
+
+    if (anim.t >= 2.45 && !anim.impactDone) {
+      anim.impactDone = true;
+      if (!this.sm.state.settings.reducedMotion) {
+        this.trauma = 1.0;
+      }
+      this.populateEndingConfetti(90);
+    }
+
+    for (let i = 0; i < anim.confetti.length; i += 1) {
+      const c = anim.confetti[i];
+      c.dx += (c.vx + Math.sin(anim.t * 4 + i) * 28) * dt;
+      c.dy += c.vy * dt;
+      c.vy += 170 * dt;
+      c.vx *= 0.985;
+      c.vy *= 0.985;
+      c.rot += c.rotSpeed * dt;
+      if (c.dy > 460) {
+        c.dy = -440;
+        c.dx = (Math.random() - 0.5) * 900;
+        c.vy = 45 + Math.random() * 90;
+      }
+    }
+
+    if (anim.t >= 4.2 && !anim.modalShown) {
+      anim.modalShown = true;
+      this.callbacks.onEndingRevealModal?.();
+    }
+  }
+
+  skipEndingAnimation() {
+    if (!this.endingAnim) return;
+    this.endingAnim.t = Math.max(this.endingAnim.t, 4.2);
+    if (!this.endingAnim.impactDone) {
+      this.endingAnim.impactDone = true;
+      this.populateEndingConfetti(60);
+    }
+    if (!this.endingAnim.modalShown) {
+      this.endingAnim.modalShown = true;
+      this.callbacks.onEndingRevealModal?.();
+    }
+  }
+
+  finishEndingAnimation() {
+    this.endingAnim = null;
+  }
+
   update(rawDt) {
+    if (this.endingAnim?.active) {
+      this.updateEndingAnimation(rawDt);
+    }
     if (this.paused) return;
 
     if (this.hitstopTimer > 0) {
@@ -1530,9 +1882,20 @@ export class GameSimulation {
     const stats = this.sm.computeStats();
     const buffs = this.sm.buffs;
 
-    this.updateArchiveSlotPositions();
+    this.updateArchiveSlotPositions(stats);
 
-    const targetZoom = Math.min(1.06, 112 / Math.max(106, stats.stampRadius * 1.15));
+    if (stats.era.index >= 1) {
+      this.priorityLaneTimer -= dt;
+      if (this.priorityLane === null || this.priorityLaneTimer <= 0) {
+        const candidates = [-1, 0, 1].filter((l) => l !== this.priorityLane);
+        this.priorityLane = candidates[Math.floor(Math.random() * candidates.length)];
+        this.priorityLaneTimer = 14;
+      }
+    } else {
+      this.priorityLane = null;
+    }
+
+    const targetZoom = Math.max(this.isPortrait ? 0.42 : 0.46, Math.min(1.06, 112 / Math.max(106, stats.stampRadius * 1.15)));
     this.cameraZoom += (targetZoom - this.cameraZoom) * Math.min(1, dt * 4);
     this.zoomPunch = Math.max(0, this.zoomPunch - dt * 0.35);
     this.anvilPulse = Math.max(0, this.anvilPulse - dt * 8);
@@ -1614,21 +1977,64 @@ export class GameSimulation {
       this.pendingEchoes[i].delay -= dt;
       if (this.pendingEchoes[i].delay <= 0) {
         const echo = this.pendingEchoes.splice(i, 1)[0];
-        this.triggerManualStamp(echo.x, echo.y, { isSeismic: false, isEcho: true });
+        this.triggerManualStamp(echo.x, echo.y, {
+          isSeismic: false,
+          isEcho: true,
+          isQuantum: Boolean(echo.isQuantum)
+        });
       }
     }
 
     this.spawnAccumulator += stats.spawnRatePerSec * dt;
     while (this.spawnAccumulator >= 1) {
       this.spawnAccumulator -= 1;
-      this.spawnFromApproachEdge(1);
+      const lane = Math.floor(Math.random() * 3) - 1;
+      const laneOffset = lane * 86 + (Math.random() - 0.5) * 40;
+      const depth = 250 + Math.random() * 90;
+      this.spawnCitizen(laneOffset * WALL_TX - depth * WALL_NX, laneOffset * WALL_TY - depth * WALL_NY, {
+        laneOverride: lane,
+        statsOverride: stats
+      });
     }
 
-    if (stats.busTier > 0) {
+    if (stats.satellitePassiveRate > 0 && this.activeEntitiesPerSec > 0) {
+      this.satelliteTimer -= dt;
+      if (this.satelliteTimer <= 0) {
+        this.satelliteTimer = 0.5;
+        const passiveUnits = Math.max(
+          1,
+          Math.round(this.activeEntitiesPerSec * 0.5 * stats.satellitePassiveRate)
+        );
+        this.applyValidationProgression({
+          validatedUnits: passiveUnits,
+          totalPeople: passiveUnits * stats.peoplePerEntity,
+          currency: passiveUnits * stats.baseEntityValue,
+          source: 'auto',
+          isManual: false,
+          countForSingleHit: false,
+          isPassiveSatellite: true
+        });
+      }
+    }
+
+    if (stats.autoAuditInterval < Infinity && this.queuedFraudInZoneCount > 0) {
+      this.autoAuditTimer -= dt;
+      if (this.autoAuditTimer <= 0) {
+        if (this.triggerReject(null, null, { autoOnlyOrdinary: true })) {
+          this.autoAuditTimer = stats.autoAuditInterval;
+        } else {
+          this.autoAuditTimer = 0.5;
+        }
+      }
+    }
+
+    if (this.pendingStarterConvoy || stats.busTier > 0) {
       this.busTimer -= dt;
       if (this.busTimer <= 0) {
+        const forceStarter = this.pendingStarterConvoy;
+        this.pendingStarterConvoy = false;
         this.busTimer = stats.busInterval;
-        this.spawnBus(false);
+        this.spawnBus(false, forceStarter);
       }
     }
 
@@ -1666,6 +2072,30 @@ export class GameSimulation {
       }
     }
 
+    if (this.activeClause) {
+      this.activeClause.timeLeft -= dt;
+      if (
+        this.activeClause.type === 'rejets' &&
+        !this.activeClause.midSpawnDone &&
+        this.activeClause.timeLeft <= 12 &&
+        this.activeClause.count + this.queuedFraudCount < this.activeClause.target
+      ) {
+        this.activeClause.midSpawnDone = true;
+        this.spawnFraudActor(stats);
+      }
+      this.callbacks.onClauseUpdate?.(this.activeClause);
+      if (this.activeClause.timeLeft <= 0) {
+        this.activeClause = null;
+        this.clauseTimer = 22;
+        this.callbacks.onClauseUpdate?.(null);
+      }
+    } else if (stats.era.index >= 1 && !this.inspectorChallenge && !this.inspectorPending && !this.endingAnim?.active) {
+      this.clauseTimer -= dt;
+      if (this.clauseTimer <= 0) {
+        this.spawnMinisterialClause(stats);
+      }
+    }
+
     this.autoBuyTimer -= dt;
     if (this.autoBuyTimer <= 0) {
       this.autoBuyTimer = 0.6;
@@ -1687,6 +2117,17 @@ export class GameSimulation {
     for (const s of this.validationSamples) recentTotal += s.count;
     const windowLen = Math.min(15, Math.max(3, this.time));
     this.entriesPerMin = (recentTotal / windowLen) * 60;
+
+    const activeCutoff = this.time - 10;
+    while (this.activeEntitySamples.length > 0 && this.activeEntitySamples[0].t < activeCutoff) {
+      this.activeEntitySamples.shift();
+    }
+    let recentActiveUnits = 0;
+    for (let i = 0; i < this.activeEntitySamples.length; i += 1) {
+      recentActiveUnits += this.activeEntitySamples[i].count;
+    }
+    const activeWin = Math.min(10, Math.max(3, this.time));
+    this.activeEntitiesPerSec = recentActiveUnits / activeWin;
 
     const cCutoff = this.time - 10;
     while (this.currencySamples.length > 0 && this.currencySamples[0].t < cCutoff) {
@@ -1759,7 +2200,7 @@ export class GameSimulation {
       arm.timer -= dt;
       if (arm.timer <= 0) {
         arm.timer = isUsine && i === 1 ? stats.autoInterval * 0.74 : stats.autoInterval;
-        const target = this.findDenseClusterTarget(arm.angle, isUsine && i === 0);
+        const target = this.findDenseClusterTarget(arm.angle, isUsine && i === 0, stats);
         if (target) {
           arm.targetX = target.x;
           arm.targetY = target.y;
@@ -1769,7 +2210,8 @@ export class GameSimulation {
             isManual: false,
             bonusCritChance: isUsine && i === 2 ? 0.3 : 0,
             bonusRicochet: isUsine && i === 3 ? 1 : 0,
-            vipBoost: isUsine && i === 0 ? 1.5 : 1
+            vipBoost: isUsine && i === 0 ? 1.5 : 1,
+            statsOverride: stats
           });
           if (
             this.paperJam &&
@@ -1785,10 +2227,10 @@ export class GameSimulation {
   }
 
   /**
-   * Scales search radius dynamically with enlarged stampRadius so high-Taille rims are always targeted.
+   * Scales search radius dynamically with enlarged stampRadius using zero-GC spatial integer grid.
    */
-  findDenseClusterTarget(preferredAngle = null, preferVip = false) {
-    const stats = this.sm.computeStats();
+  findDenseClusterTarget(preferredAngle = null, preferVip = false, statsOverride = null) {
+    const stats = statsOverride || this.sm.computeStats();
     const isSectorRestricted = preferredAngle !== null;
     const gantryR = stats.stampRadius + 24;
     const maxSearchDist = Math.max(185, stats.stampRadius + 16);
@@ -1816,15 +2258,19 @@ export class GameSimulation {
         }
       }
 
-      const cx = Math.floor(ent.x / GRID_CELL);
-      const cy = Math.floor(ent.y / GRID_CELL);
+      const gx = Math.max(1, Math.min(1022, Math.floor(ent.x / GRID_CELL) + GRID_OFFSET));
+      const gy = Math.max(1, Math.min(1022, Math.floor(ent.y / GRID_CELL) + GRID_OFFSET));
       let neighbors = 0;
       for (let ox = -1; ox <= 1; ox += 1) {
+        const xShifted = (gx + ox) << 10;
         for (let oy = -1; oy <= 1; oy += 1) {
-          const cell = this.spatialGrid.get(`${cx + ox},${cy + oy}`);
-          if (!cell) continue;
-          for (const other of cell) {
-            if (other !== ent && Math.hypot(other.x - ent.x, other.y - ent.y) <= 52) {
+          const cell = this.gridBuckets.get(xShifted | (gy + oy));
+          if (!cell || cell.length === 0) continue;
+          for (let c = 0; c < cell.length; c += 1) {
+            const other = cell[c];
+            const dx = other.x - ent.x;
+            const dy = other.y - ent.y;
+            if (other !== ent && dx * dx + dy * dy <= 2704) {
               neighbors += other.batchWeight || 1;
             }
           }
@@ -1851,44 +2297,48 @@ export class GameSimulation {
     const buffs = this.sm.buffs;
     const gateHalf = Math.max(92, stats.stampRadius * 1.12);
     const vortexActive = buffs.vortexTimer > 0;
-    const zoneRadius = stats.stampRadius + 155;
+    const zoneRadiusSq = (stats.stampRadius + 155) ** 2;
     const brigadeScan = this.sm.state.doctrine === 'brigade' && stats.autoArmsCount >= 1;
     const detector = this.getBrigadeDetectorCenter(stats);
+    const detectorRadiusSq = detector.radius * detector.radius;
     const hasLogistique = this.sm.hasSynergy('syn_logistique');
 
-    this.spatialGrid.clear();
+    this.clearSpatialGrid();
     let waitingCount = 0;
+    let waitingVisuals = 0;
     let vipWaiting = 0;
     let fraudWaiting = 0;
     let fraudInZone = 0;
 
-    for (const ent of this.entities) {
+    for (let i = 0; i < this.entities.length; i += 1) {
+      const ent = this.entities[i];
       ent.age += dt;
       if (ent.state === 'waiting') {
+        waitingVisuals += 1;
         waitingCount += ent.batchWeight || 1;
         if (ent.archetype === 'vip') vipWaiting += 1;
         if (ent.archetype === 'fraudster' || ent.archetype === 'impostor') {
           fraudWaiting += 1;
-          if (Math.hypot(ent.x, ent.y) <= zoneRadius) fraudInZone += 1;
+          if (ent.x * ent.x + ent.y * ent.y <= zoneRadiusSq) fraudInZone += 1;
         }
         if (ent.archetype === 'urgent' && ent.urgentTimer > 0) {
           ent.urgentTimer -= dt;
           if (ent.urgentTimer <= 0) ent.archetype = 'citizen';
         }
-        const key = `${Math.floor(ent.x / GRID_CELL)},${Math.floor(ent.y / GRID_CELL)}`;
-        let cell = this.spatialGrid.get(key);
-        if (!cell) {
-          cell = [];
-          this.spatialGrid.set(key, cell);
-        }
-        cell.push(ent);
+        this.insertIntoSpatialGrid(ent);
       }
     }
 
     this.queuedCount = waitingCount;
+    this.waitingVisualCount = waitingVisuals;
     this.queuedVipCount = vipWaiting;
     this.queuedFraudCount = fraudWaiting;
     this.queuedFraudInZoneCount = fraudInZone;
+
+    let ricochetUnits = 0;
+    let ricochetCurrency = 0;
+    let ricochetPeople = 0;
+    let ricochetTexts = 0;
 
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
       const ent = this.entities[i];
@@ -1915,19 +2365,19 @@ export class GameSimulation {
         const dist = Math.hypot(toX, toY) || 1;
         let desiredSpeed = stats.walkSpeed * (ent.archetype === 'urgent' ? 1.25 : 1);
 
-        if (
-          brigadeScan &&
-          (ent.archetype === 'fraudster' || ent.archetype === 'impostor') &&
-          Math.hypot(ent.x - detector.x, ent.y - detector.y) < detector.radius
-        ) {
-          desiredSpeed *= 0.35;
+        if (brigadeScan && (ent.archetype === 'fraudster' || ent.archetype === 'impostor')) {
+          const fdx = ent.x - detector.x;
+          const fdy = ent.y - detector.y;
+          if (fdx * fdx + fdy * fdy < detectorRadiusSq) desiredSpeed *= 0.35;
         }
 
-        if (this.paperJam && Math.hypot(ent.x - this.paperJam.x, ent.y - this.paperJam.y) < 115) {
-          desiredSpeed *= 0.2;
+        if (this.paperJam) {
+          const jdx = ent.x - this.paperJam.x;
+          const jdy = ent.y - this.paperJam.y;
+          if (jdx * jdx + jdy * jdy < 13225) desiredSpeed *= 0.2;
         }
 
-        if (vortexActive && Math.hypot(ent.x, ent.y) < 300) {
+        if (vortexActive && ent.x * ent.x + ent.y * ent.y < 90000) {
           const d0 = Math.hypot(ent.x, ent.y) || 1;
           const swirlX = ent.y / d0;
           const swirlY = -ent.x / d0;
@@ -1939,14 +2389,18 @@ export class GameSimulation {
           ent.vy += ((toY / dist) * desiredSpeed - ent.vy) * Math.min(1, dt * 5);
         }
 
-        const cx = Math.floor(ent.x / GRID_CELL);
-        const cy = Math.floor(ent.y / GRID_CELL);
-        for (let ox = -1; ox <= 1; ox += 1) {
-          for (let oy = -1; oy <= 1; oy += 1) {
-            const cell = this.spatialGrid.get(`${cx + ox},${cy + oy}`);
-            if (!cell) continue;
-            for (const other of cell) {
+        const gx = Math.max(1, Math.min(1022, Math.floor(ent.x / GRID_CELL) + GRID_OFFSET));
+        const gy = Math.max(1, Math.min(1022, Math.floor(ent.y / GRID_CELL) + GRID_OFFSET));
+        let sepChecks = 0;
+        for (let ox = -1; ox <= 1 && sepChecks < 10; ox += 1) {
+          const xShifted = (gx + ox) << 10;
+          for (let oy = -1; oy <= 1 && sepChecks < 10; oy += 1) {
+            const cell = this.gridBuckets.get(xShifted | (gy + oy));
+            if (!cell || cell.length === 0) continue;
+            for (let c = 0; c < cell.length; c += 1) {
+              const other = cell[c];
               if (other === ent) continue;
+              sepChecks += 1;
               const dx = ent.x - other.x;
               const dy = ent.y - other.y;
               const dSq = dx * dx + dy * dy;
@@ -1957,6 +2411,7 @@ export class GameSimulation {
                 ent.vx += (dx / d) * push * 8.5;
                 ent.vy += (dy / d) * push * 8.5;
               }
+              if (sepChecks >= 10) break;
             }
           }
         }
@@ -1983,33 +2438,44 @@ export class GameSimulation {
         ent.tumbleAngle += ent.tumbleSpin * dt;
 
         if (ent.state === 'flying' && ent.bowlingCharges > 0 && ent.z < 36) {
-          for (const other of this.entities) {
-            const isBad = other.archetype === 'fraudster' || other.archetype === 'impostor';
-            if (other.state === 'waiting' && !isBad && Math.hypot(other.x - ent.x, other.y - ent.y) < 18) {
-              ent.bowlingCharges -= 1;
-              if (hasLogistique) {
-                this.chainArcs.push({
-                  x1: ent.x,
-                  y1: ent.y - ent.z,
-                  x2: other.x,
-                  y2: other.y,
-                  life: 0.22,
-                  maxLife: 0.22
-                });
+          const rgx = Math.max(1, Math.min(1022, Math.floor(ent.x / GRID_CELL) + GRID_OFFSET));
+          const rgy = Math.max(1, Math.min(1022, Math.floor(ent.y / GRID_CELL) + GRID_OFFSET));
+          for (let ox = -1; ox <= 1 && ent.bowlingCharges > 0; ox += 1) {
+            const xShifted = (rgx + ox) << 10;
+            for (let oy = -1; oy <= 1 && ent.bowlingCharges > 0; oy += 1) {
+              const cell = this.gridBuckets.get(xShifted | (rgy + oy));
+              if (!cell || cell.length === 0) continue;
+              for (let c = 0; c < cell.length; c += 1) {
+                const other = cell[c];
+                const isBad = other.archetype === 'fraudster' || other.archetype === 'impostor';
+                if (other.state !== 'waiting' || isBad) continue;
+                const rdx = other.x - ent.x;
+                const rdy = other.y - ent.y;
+                if (rdx * rdx + rdy * rdy < 324) {
+                  ent.bowlingCharges -= 1;
+                  if (hasLogistique) {
+                    this.chainArcs.push({
+                      x1: ent.x,
+                      y1: ent.y - ent.z,
+                      x2: other.x,
+                      y2: other.y,
+                      life: 0.22,
+                      maxLife: 0.22
+                    });
+                  }
+                  const units = other.batchWeight || 1;
+                  this.launchValidatedEntity(other, ent.x, ent.y, false, 0);
+                  const bonusVal = Math.ceil(stats.baseEntityValue * units);
+                  ricochetUnits += units;
+                  ricochetCurrency += bonusVal;
+                  ricochetPeople += stats.peoplePerEntity * units;
+                  if (ricochetTexts < 2) {
+                    ricochetTexts += 1;
+                    this.addFloatingText(other.x, other.y - 26, `+${formatNumber(bonusVal, true)}`, '#e11d48', 0.9);
+                  }
+                  if (ent.bowlingCharges <= 0) break;
+                }
               }
-              const units = other.batchWeight || 1;
-              this.launchValidatedEntity(other, ent.x, ent.y, false, 0);
-              const bonusVal = Math.ceil(stats.baseEntityValue * units);
-              const bonusPeople = stats.peoplePerEntity * units;
-              this.applyValidationProgression({
-                validatedUnits: units,
-                totalPeople: bonusPeople,
-                currency: bonusVal,
-                source: 'manual',
-                isManual: false
-              });
-              this.addFloatingText(other.x, other.y - 26, `+${formatNumber(bonusVal, true)}`, '#e11d48', 0.9);
-              if (ent.bowlingCharges <= 0) break;
             }
           }
         }
@@ -2031,10 +2497,20 @@ export class GameSimulation {
         ent.y += ent.vy * dt;
         ent.walkPhase += dt * 16;
         ent.exitLife -= dt;
-        if (ent.exitLife <= 0 || Math.hypot(ent.x, ent.y) > 680) {
+        if (ent.exitLife <= 0 || ent.x * ent.x + ent.y * ent.y > 462400) {
           this.entities.splice(i, 1);
         }
       }
+    }
+
+    if (ricochetUnits > 0) {
+      this.applyValidationProgression({
+        validatedUnits: ricochetUnits,
+        totalPeople: ricochetPeople,
+        currency: ricochetCurrency,
+        source: 'manual',
+        isManual: false
+      });
     }
   }
 

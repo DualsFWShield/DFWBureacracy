@@ -56,12 +56,28 @@ export class SoundEngine {
     this.sfxGain = null;
     this.musicGain = null;
     this.noiseBuffer = null;
+    this.rubberImpactBuffer = null;
+    this.paperNoiseBuffer = null;
+    this.hapticsEnabled = true;
     this.sfxVolume = 0.75;
     this.musicVolume = 0.45;
     this.lastAutoSoundTime = 0;
     this.lastChargeTickTime = 0;
     this.musicAccumulator = 0;
     this.musicStep = 0;
+  }
+
+  setHapticsEnabled(enabled) {
+    this.hapticsEnabled = Boolean(enabled);
+  }
+
+  vibrate(pattern) {
+    if (!this.hapticsEnabled || !pattern) return;
+    try {
+      navigator.vibrate?.(pattern);
+    } catch {
+      // Ignore vibration errors on unsupported hosts
+    }
   }
 
   setSfxVolume(vol) {
@@ -104,6 +120,30 @@ export class SoundEngine {
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < length; i += 1) {
         data[i] = Math.random() * 2 - 1;
+      }
+
+      // Procedural foley buffer 1: dense rubber-on-desk stamp thud (0.09s)
+      const rubLen = Math.floor(this.ctx.sampleRate * 0.09);
+      this.rubberImpactBuffer = this.ctx.createBuffer(1, rubLen, this.ctx.sampleRate);
+      const rubData = this.rubberImpactBuffer.getChannelData(0);
+      let brown = 0;
+      for (let i = 0; i < rubLen; i += 1) {
+        const t = i / this.ctx.sampleRate;
+        brown = brown * 0.72 + (Math.random() * 2 - 1) * 0.28;
+        rubData[i] = brown * Math.exp(-t * 48) * 1.9;
+      }
+
+      // Procedural foley buffer 2: crisp Cerfa paper rustle (0.24s)
+      const papLen = Math.floor(this.ctx.sampleRate * 0.24);
+      this.paperNoiseBuffer = this.ctx.createBuffer(1, papLen, this.ctx.sampleRate);
+      const papData = this.paperNoiseBuffer.getChannelData(0);
+      let pinkPrev = 0;
+      for (let i = 0; i < papLen; i += 1) {
+        const t = i / this.ctx.sampleRate;
+        const white = Math.random() * 2 - 1;
+        pinkPrev = pinkPrev * 0.45 + white * 0.55;
+        const rustle = 0.55 + 0.45 * Math.sin(t * 75);
+        papData[i] = (white - pinkPrev * 0.5) * rustle * Math.exp(-t * 14);
       }
     }
     if (this.ctx.state === 'suspended') {
@@ -271,6 +311,47 @@ export class SoundEngine {
       clack.stop(now + 0.07);
 
       if (!isAuto) {
+        if (this.rubberImpactBuffer) {
+          const rub = this.ctx.createBufferSource();
+          rub.buffer = this.rubberImpactBuffer;
+          const lpf = this.ctx.createBiquadFilter();
+          lpf.type = 'lowpass';
+          lpf.frequency.value = isSeismic ? 720 : 950;
+          const rg = this.ctx.createGain();
+          rg.gain.setValueAtTime(0.001, now);
+          rg.gain.linearRampToValueAtTime(0.5 * gainScale, now + 0.003);
+          rg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+          rub.connect(lpf);
+          lpf.connect(rg);
+          rg.connect(this.sfxGain);
+          rub.start(now);
+          rub.stop(now + 0.09);
+        }
+
+        if (hitCount >= 3 && this.paperNoiseBuffer) {
+          const pap = this.ctx.createBufferSource();
+          pap.buffer = this.paperNoiseBuffer;
+          const bpf = this.ctx.createBiquadFilter();
+          bpf.type = 'bandpass';
+          bpf.frequency.value = 2200;
+          bpf.Q.value = 1.4;
+          const pg = this.ctx.createGain();
+          pg.gain.setValueAtTime(0.001, now + 0.015);
+          pg.gain.linearRampToValueAtTime(0.24 * gainScale, now + 0.032);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+          pap.connect(bpf);
+          bpf.connect(pg);
+          pg.connect(this.sfxGain);
+          pap.start(now + 0.015);
+          pap.stop(now + 0.21);
+        }
+
+        if (isSeismic) {
+          this.vibrate([20, 18, 36]);
+        } else if (isCrit) {
+          this.vibrate(12);
+        }
+
         const snap = this.ctx.createBufferSource();
         snap.buffer = this.noiseBuffer;
         const hp = this.ctx.createBiquadFilter();
@@ -351,6 +432,23 @@ export class SoundEngine {
     osc.stop(now + 0.17);
 
     if (caughtFraud) {
+      this.vibrate(18);
+      if (this.paperNoiseBuffer) {
+        const pap = this.ctx.createBufferSource();
+        pap.buffer = this.paperNoiseBuffer;
+        const bpf = this.ctx.createBiquadFilter();
+        bpf.type = 'bandpass';
+        bpf.frequency.value = 1850;
+        const pg = this.ctx.createGain();
+        pg.gain.setValueAtTime(0.001, now);
+        pg.gain.linearRampToValueAtTime(0.22, now + 0.01);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        pap.connect(bpf);
+        bpf.connect(pg);
+        pg.connect(this.sfxGain);
+        pap.start(now);
+        pap.stop(now + 0.16);
+      }
       [783.99, 1046.5].forEach((freq, idx) => {
         const bell = this.ctx.createOscillator();
         const bg = this.ctx.createGain();
@@ -436,19 +534,51 @@ export class SoundEngine {
       return;
     }
     const now = this.ctx.currentTime;
+    const bellPartials = [
+      [1, 0.11],
+      [2.756, 0.045],
+      [5.404, 0.016]
+    ];
     [880, 1174.66, 1567.98].forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
       const t = now + idx * 0.035;
-      osc.type = 'sine';
+      for (const [ratio, peak] of bellPartials) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(peak, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (ratio === 1 ? 0.2 : 0.11));
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(t);
+        osc.stop(t + 0.22);
+      }
+    });
+  }
+
+  playImpostorAlert() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [740, 523.25].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const lpf = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      const t = now + idx * 0.065;
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
+      lpf.type = 'lowpass';
+      lpf.frequency.value = 1600;
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      osc.connect(g);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(lpf);
+      lpf.connect(g);
       g.connect(this.sfxGain);
       osc.start(t);
-      osc.stop(t + 0.2);
+      osc.stop(t + 0.16);
     });
   }
 
@@ -456,7 +586,25 @@ export class SoundEngine {
     if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
       return;
     }
+    this.vibrate([28, 18, 48]);
     const now = this.ctx.currentTime;
+    if (this.paperNoiseBuffer) {
+      const pap = this.ctx.createBufferSource();
+      pap.buffer = this.paperNoiseBuffer;
+      const bpf = this.ctx.createBiquadFilter();
+      bpf.type = 'bandpass';
+      bpf.frequency.setValueAtTime(2400, now);
+      bpf.frequency.exponentialRampToValueAtTime(750, now + 0.22);
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.001, now);
+      pg.gain.linearRampToValueAtTime(0.32, now + 0.012);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      pap.connect(bpf);
+      bpf.connect(pg);
+      pg.connect(this.sfxGain);
+      pap.start(now);
+      pap.stop(now + 0.24);
+    }
     const sub = this.ctx.createOscillator();
     const sg = this.ctx.createGain();
     sub.type = 'sawtooth';
@@ -522,19 +670,69 @@ export class SoundEngine {
       return;
     }
     const now = this.ctx.currentTime;
+    const bellPartials = [
+      [1, 0.14],
+      [2.756, 0.055],
+      [5.404, 0.02]
+    ];
     [880, 1318.5].forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
       const t = now + idx * 0.06;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.16, t + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-      osc.connect(gain);
-      gain.connect(this.sfxGain);
-      osc.start(t);
-      osc.stop(t + 0.45);
+      for (const [ratio, peak] of bellPartials) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(peak, t + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + (ratio === 1 ? 0.42 : 0.18));
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(t);
+        osc.stop(t + 0.45);
+      }
+    });
+  }
+
+  playClauseComplete() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    this.vibrate([14, 14, 24]);
+    const now = this.ctx.currentTime;
+    if (this.paperNoiseBuffer) {
+      const pap = this.ctx.createBufferSource();
+      pap.buffer = this.paperNoiseBuffer;
+      const bpf = this.ctx.createBiquadFilter();
+      bpf.type = 'bandpass';
+      bpf.frequency.value = 2100;
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.001, now);
+      pg.gain.linearRampToValueAtTime(0.24, now + 0.012);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      pap.connect(bpf);
+      bpf.connect(pg);
+      pg.connect(this.sfxGain);
+      pap.start(now);
+      pap.stop(now + 0.22);
+    }
+    [783.99, 1046.5, 1318.51].forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      for (const [ratio, peak] of [
+        [1, 0.13],
+        [2.756, 0.045]
+      ]) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(peak, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (ratio === 1 ? 0.34 : 0.14));
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      }
     });
   }
 
@@ -588,6 +786,86 @@ export class SoundEngine {
         osc.start(t);
         osc.stop(t + dur + 0.03);
       }
+    });
+  }
+
+  /**
+   * Play timpani buildup, planetary stamp impact, and 5-voice major victory chord.
+   */
+  playVictorySymphony() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+
+    // Timpani roll buildup (0.0s -> 2.35s)
+    const rolls = 16;
+    for (let i = 0; i < rolls; i += 1) {
+      const progress = i / (rolls - 1);
+      const t = now + progress * 2.3;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(92 + progress * 55, t);
+      osc.frequency.exponentialRampToValueAtTime(58, t + 0.14);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.08 + progress * 0.22, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    }
+
+    // Planetary Seal Impact at t = 2.45s
+    const impactT = now + 2.45;
+    setTimeout(() => this.vibrate([40, 25, 90]), 2450);
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(165, impactT);
+    sub.frequency.exponentialRampToValueAtTime(32, impactT + 0.65);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1600, impactT);
+    lp.frequency.exponentialRampToValueAtTime(140, impactT + 0.65);
+    sg.gain.setValueAtTime(0.001, impactT);
+    sg.gain.linearRampToValueAtTime(0.55, impactT + 0.016);
+    sg.gain.exponentialRampToValueAtTime(0.001, impactT + 0.72);
+    sub.connect(lp);
+    lp.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(impactT);
+    sub.stop(impactT + 0.75);
+
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, impactT);
+      ng.gain.linearRampToValueAtTime(0.32, impactT + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.001, impactT + 0.18);
+      nSrc.connect(ng);
+      ng.connect(this.sfxGain);
+      nSrc.start(impactT);
+      nSrc.stop(impactT + 0.2);
+    }
+
+    // Grand 5-voice Major Fanfare Chord (C4 - E4 - G4 - B4 - C5 - E5)
+    const chord = [261.63, 329.63, 392.0, 493.88, 523.25, 659.25];
+    chord.forEach((freq, idx) => {
+      const ct = impactT + 0.08 + idx * 0.03;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx < 2 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, ct);
+      gain.gain.setValueAtTime(0.001, ct);
+      gain.gain.linearRampToValueAtTime(0.14, ct + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, ct + 1.8);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(ct);
+      osc.stop(ct + 1.85);
     });
   }
 }

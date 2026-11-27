@@ -1,10 +1,68 @@
 import { formatNumber } from './format.js';
 
 const STORAGE_KEY = 'tampon_total_save_v1';
-const GROUP_STEPS = [1, 3, 10, 35, 120, 450, 1800, 7500];
-const PLANETARY_MULT = [1, 2, 5, 15, 50];
+const GROUP_STEPS = [1, 4, 16, 75, 400, 2200, 14000, 95000, 750000];
+const PLANETARY_MULT = [1, 3, 12, 60, 400, 3200];
 const VALID_POSTURES = ['standard', 'turbo', 'audit'];
 const VALID_DOCTRINES = ['equilibre', 'marteau', 'brigade', 'usine'];
+const ASCENSION_CYCLES = [
+  {
+    cycle: 1,
+    name: 'Cycle I · Service Standard',
+    badge: '',
+    fraudRateMult: 1,
+    walkSpeedMult: 1,
+    convoyIntervalMult: 1,
+    bossExtraEscorts: 0,
+    impostorSealMult: 1,
+    expressBonusSeals: 0,
+    clauseRewardMult: 1,
+    bossSupremeMult: 6,
+    desc: 'Régime administratif standard.'
+  },
+  {
+    cycle: 2,
+    name: 'Cycle II · Audit Fédéral',
+    badge: 'Cycle II · Audit Fédéral',
+    fraudRateMult: 1.35,
+    walkSpeedMult: 1.05,
+    convoyIntervalMult: 1,
+    bossExtraEscorts: 1,
+    impostorSealMult: 2,
+    expressBonusSeals: 0,
+    clauseRewardMult: 1.5,
+    bossSupremeMult: 6,
+    desc: 'Faux VIP ×2 Sceaux · Boss +1 Escorte · Clauses ×1,5 · Sceaux +45 % · Décret Majeur gardé · Gains ×2.'
+  },
+  {
+    cycle: 3,
+    name: 'Cycle III · Flux Hyper-Urbain',
+    badge: 'Cycle III · Hyper-Urbain',
+    fraudRateMult: 1.35,
+    walkSpeedMult: 1.25,
+    convoyIntervalMult: 0.85,
+    bossExtraEscorts: 1,
+    impostorSealMult: 2,
+    expressBonusSeals: 1,
+    clauseRewardMult: 2,
+    bossSupremeMult: 6,
+    desc: 'Cachet Express +1 Sceau · Clauses ×2 · Sceaux ×1,64 · Décret Majeur gardé · Gains ×4 · Blindés +1 PV.'
+  },
+  {
+    cycle: 4,
+    name: 'Cycle IV · Régime Impérial',
+    badge: 'Cycle IV · Impérial',
+    fraudRateMult: 1.5,
+    walkSpeedMult: 1.3,
+    convoyIntervalMult: 0.72,
+    bossExtraEscorts: 2,
+    impostorSealMult: 2,
+    expressBonusSeals: 2,
+    clauseRewardMult: 3,
+    bossSupremeMult: 8,
+    desc: 'Boss Ω ×8 · Clauses ×3 · Express +2 Sceaux · Sceaux ×1,78 · Décret Majeur gardé · Gains ×8 · Blindés +1 PV.'
+  }
+];
 
 const DAILY_METRICS = [
   'frauds',
@@ -82,7 +140,7 @@ export class GameStateManager {
     }
 
     return {
-      version: 8,
+      version: 11,
       currency: 0,
       runCurrencyEarned: 0,
       runEntries: 0,
@@ -95,11 +153,14 @@ export class GameStateManager {
       posture: 'standard',
       doctrine: 'equilibre',
       ascensionLevel: 0,
+      cycleStartedPlayTimeSec: 0,
+      bestTimesByCycle: {},
       dailyClaimedDate: '',
       dailyProgress: this.createDefaultDailyProgress(),
       onboardingStep: 0,
       seenImpostorIntro: false,
       seenBossIntro: false,
+      endingSeen: false,
       runUpgrades,
       metaUpgrades,
       signedDecrees: {},
@@ -122,6 +183,8 @@ export class GameStateManager {
         feversTriggered: 0,
         novasUsed: 0,
         expressConvoysSealed: 0,
+        bossesDefeated: 0,
+        clausesCompleted: 0,
         maxSingleHit: 0,
         playTimeSec: 0
       },
@@ -129,7 +192,8 @@ export class GameStateManager {
         sfxVolume: 0.75,
         musicVolume: 0.45,
         reducedMotion: false,
-        autoBuyEnabled: false
+        autoBuyEnabled: false,
+        hapticsEnabled: true
       },
       lastSavedAt: Date.now()
     };
@@ -175,10 +239,14 @@ export class GameStateManager {
     return this.state.signedDecrees[id] || 0;
   }
 
+  getMajorDecreeFactor() {
+    return 2 + this.getMetaLevel('double_majeur');
+  }
+
   getDecreeLevel(id) {
     const raw = this.getRawDecreeLevel(id);
     if (raw <= 0) return 0;
-    return this.state.priorityDecreeId === id ? raw * 2 : raw;
+    return this.state.priorityDecreeId === id ? raw * this.getMajorDecreeFactor() : raw;
   }
 
   setPriorityDecree(id) {
@@ -320,11 +388,42 @@ export class GameStateManager {
     this.state.bestCombo = 0;
     this.state.reachedMilestones = [];
     this.state.victoryDismissed = false;
-    this.state.signedDecrees = {};
-    this.state.priorityDecreeId = null;
+    this.state.endingSeen = false;
+    const keptId =
+      this.state.priorityDecreeId && this.decreeMap.has(this.state.priorityDecreeId)
+        ? this.state.priorityDecreeId
+        : null;
+    this.state.signedDecrees = keptId ? { [keptId]: 1 } : {};
+    this.state.priorityDecreeId = keptId;
     this.state.runHistory = [];
+    this.state.cycleStartedPlayTimeSec = this.state.statsTracker.playTimeSec || 0;
+    this.checkAchievements();
     this.startNextRun();
-    return { tier: nextTier, bonusSeals };
+    return {
+      tier: nextTier,
+      bonusSeals,
+      keptDecreeName: keptId ? this.decreeMap.get(keptId).name : null
+    };
+  }
+
+  getAscensionDirective(level = this.state.ascensionLevel || 0) {
+    if (level < ASCENSION_CYCLES.length) {
+      return ASCENSION_CYCLES[level];
+    }
+    return {
+      cycle: level + 1,
+      name: `Cycle ${level + 1} · Singularité`,
+      badge: `Cycle ${level + 1} · Singularité`,
+      fraudRateMult: 1.6,
+      walkSpeedMult: 1.35,
+      convoyIntervalMult: 0.65,
+      bossExtraEscorts: 2,
+      impostorSealMult: 3,
+      expressBonusSeals: 2,
+      clauseRewardMult: 4,
+      bossSupremeMult: 8,
+      desc: `Cadence maximale · Clauses ×4 Sceaux · Boss ×8 · Blindés renforcés · Sceaux ×${(1 + Math.sqrt(level) * 0.45).toFixed(2).replace('.', ',')} · Gains ×${formatNumber(2 ** level, true)}.`
+    };
   }
 
   getEffectiveCombo(combo) {
@@ -347,27 +446,38 @@ export class GameStateManager {
     const posture = this.state.posture || 'standard';
     const doctrine = this.state.doctrine || 'equilibre';
 
+    const ascensionDirective = this.getAscensionDirective();
     const ascensionMult = 2 ** (this.state.ascensionLevel || 0);
     const groupIdx = Math.min(GROUP_STEPS.length - 1, m.entree_groupe || 0);
     const planIdx = Math.min(PLANETARY_MULT.length - 1, m.projet_planetaire || 0);
-    const peoplePerEntity = GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * ascensionMult;
+    const satellitePeopleMult = 2 ** (m.bureaux_satellites || 0);
+    const satellitePassiveRate = (m.bureaux_satellites || 0) * 0.15;
+    const singularityMult = 3 ** (m.singularite_cerfa || 0);
+    const peoplePerEntity =
+      GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * satellitePeopleMult * singularityMult;
 
-    const stampRadius = 62 + (r.taille || 0) * 10.5;
+    const stampRadius = 52 + (r.taille || 0) * 10.5;
 
     const effectiveCombo = this.getEffectiveCombo(b.combo);
-    const comboBonusPerPoint = (0.003 + (r.encre || 0) * 0.001) * (1 + (m.combo_renforce || 0) * 0.18);
+    const comboBonusPerPoint = (0.002 + (r.encre || 0) * 0.0012) * (1 + (m.combo_renforce || 0) * 0.18);
     const comboMult = 1 + effectiveCombo * comboBonusPerPoint;
 
     const feverMult = b.feverTimer > 0 ? (this.hasSynergy('syn_fievre') ? 3.2 : 2.5) : 1;
     const goldenMult = b.goldenInkTimer > 0 ? 3.0 : 1;
     const inspectorMult = b.inspectorBuffTimer > 0 ? 4.0 : 1;
     const strikeMult = b.strikeTimer > 0 ? 2.2 : 1;
-    const supremeMult = b.supremeDecreeTimer > 0 ? 6.0 : 1;
+    const supremeMult = b.supremeDecreeTimer > 0 ? (ascensionDirective.bossSupremeMult || 6) : 1;
 
     const taxMult = 1.22 ** (r.taxe || 0);
     const metaTaxMult = 1.32 ** (m.negociation_taxe || 0);
     const planetaryMult = 1 + (m.projet_planetaire || 0) * 1.5;
-    const reformBonusMult = 1 + this.state.reforms * 0.35;
+    const reformBonusMult = 1.65 ** this.state.reforms;
+    const compoundMult = 1.25 ** (this.state.reforms * (m.subvention_exponentielle || 0) * 0.2);
+    const treasuryMult =
+      (m.banque_sceaux || 0) > 0
+        ? 1 + Math.log10(1 + Math.max(0, this.state.seals)) * 0.65 * m.banque_sceaux
+        : 1;
+    const imperialOverchargeMult = 1.14 ** (m.surcharge_imperiale || 0);
     const achievementMult = 1 + this.state.unlockedAchievements.length * 0.05;
     const archivesMult = 1 + era.index * 0.35 * this.getDecreeLevel('archives_dorees');
     const eraMult = era.mult * archivesMult;
@@ -379,6 +489,10 @@ export class GameStateManager {
       metaTaxMult *
       planetaryMult *
       reformBonusMult *
+      compoundMult *
+      singularityMult *
+      treasuryMult *
+      imperialOverchargeMult *
       achievementMult *
       eraMult *
       postureValueMult *
@@ -395,9 +509,10 @@ export class GameStateManager {
     const doctrineSpawnMult = doctrine === 'brigade' ? 0.85 : 1;
     const doctrineFraudMult = doctrine === 'brigade' ? 2.2 : 1;
     const doctrineSeismicChargeMult = doctrine === 'marteau' ? 0.65 : 1;
-    const seismicRadiusMult = doctrine === 'marteau' ? 1.2 : 1;
+    const seismicRadiusMult = (doctrine === 'marteau' ? 1.2 : 1) * (1 + (m.onde_titan || 0) * 0.2);
 
-    const manualOverdriveMult = b.manualOverdriveTimer > 0 ? 2.0 : 1;
+    const overdriveDuration = 6.0 + (m.cadence_eternelle || 0) * 2.0;
+    const manualOverdriveMult = b.manualOverdriveTimer > 0 ? 2.0 + (m.cadence_eternelle || 0) * 0.5 : 1;
     const vigilanceMult = 1 + b.auditStreak * 0.25;
     const manualBaseMult = (1 + (m.maitrise_poignet || 0) * 0.8 + (r.auto || 0) * 0.25) * doctrineManualMult;
     const manualMult = manualBaseMult * manualOverdriveMult * vigilanceMult;
@@ -435,9 +550,9 @@ export class GameStateManager {
       (posture === 'turbo' ? 1.4 : 1) *
       doctrineSpawnMult;
 
-    const spawnRatePerSec = (1.6 + (r.publicite || 0) * 1.15) * spawnMult;
+    const spawnRatePerSec = (1.35 + (r.publicite || 0) * 1.15) * spawnMult;
     const walkSpeed =
-      (62 + (r.tapis || 0) * 18) * (posture === 'turbo' ? 1.35 : 1) +
+      (54 + (r.tapis || 0) * 18) * (posture === 'turbo' ? 1.35 : 1) * ascensionDirective.walkSpeedMult +
       (b.feverTimer > 0 ? 45 : 0) +
       (b.rushHourTimer > 0 ? 32 : 0);
 
@@ -456,23 +571,40 @@ export class GameStateManager {
 
     const feverChargeGain = (4.2 + (r.encre || 0) * 0.9) * (1 + (m.reservoir_fievre || 0) * 0.3);
     const feverDuration = this.data.constants.feverDurationBase + (m.reservoir_fievre || 0) * 3;
-    const feverMaxCap = Math.min(30, feverDuration + 10);
+    const feverMaxCap = Math.min(45, feverDuration + 10 + (m.demarrage_foudroyant || 0) * 4);
 
-    const busInterval = Math.max(5.5, (20 - Math.min(10, (r.publicite || 0) * 0.55)) * (0.8 ** (m.lignes_bus || 0)));
+    const busInterval = Math.max(
+      4.0,
+      (20 - Math.min(10, (r.publicite || 0) * 0.55)) *
+        (0.8 ** (m.lignes_bus || 0)) *
+        ascensionDirective.convoyIntervalMult
+    );
     const busPassengers = Math.round((12 + (r.publicite || 0) * 2.5) * (1 + (m.lignes_bus || 0) * 0.75));
 
     const heuresLvl = this.getDecreeLevel('heures_sup');
     const eventDurationMult = 1 + heuresLvl * 0.5;
     const eventFrequencyMult = 1 + heuresLvl * 0.35;
 
-    const sealsMult = 1 + (m.redevances_brevet || 0) * 0.4;
+    const sealsMult =
+      (1 + (m.redevances_brevet || 0) * 0.4) *
+      (1 + (m.banque_sceaux || 0) * 0.5) *
+      (1 + Math.sqrt(this.state.ascensionLevel || 0) * 0.45);
     const seismicLvl = this.getDecreeLevel('frappe_sismique');
-    const seismicChargeTime = Math.max(0.15, 0.44 * (0.78 ** seismicLvl) * doctrineSeismicChargeMult);
+    const seismicChargeTime = Math.max(
+      0.14,
+      0.46 * (0.78 ** seismicLvl) * doctrineSeismicChargeMult * (0.9 ** (m.onde_titan || 0))
+    );
     const seismicValueMult = seismicLvl > 0 ? 3 + seismicLvl : 2.2;
+    const quantumEchoChance = (m.frappe_quantique || 0) * 0.2;
+    const expressSealMult = 1 + (m.douane_turbo || 0) * 0.6;
+    const expressCooldownCut = (m.douane_turbo || 0) * 0.15;
+    const autoAuditInterval = (m.audit_automatique || 0) > 0 ? Math.max(6, 15 - m.audit_automatique * 3) : Infinity;
 
     const novaMaxCooldown = Math.max(
-      6,
-      this.data.constants.novaCooldown * (0.75 ** this.getDecreeLevel('nova_surcharge'))
+      4.5,
+      this.data.constants.novaCooldown *
+        (0.75 ** this.getDecreeLevel('nova_surcharge')) *
+        (0.96 ** Math.min(20, m.surcharge_imperiale || 0))
     );
     const convoyValueMult = 1 + (m.livraison_lourde || 0);
     const fraudBountyMult = (posture === 'audit' ? 2 : 1) * (1 + b.auditStreak * 0.2) * doctrineFraudMult;
@@ -481,10 +613,14 @@ export class GameStateManager {
     return {
       era,
       eraMult,
+      ascensionDirective,
       ascensionMult,
       supremeMult,
       postureValueMult,
       peoplePerEntity,
+      satellitePeopleMult,
+      satellitePassiveRate,
+      singularityMult,
       stampRadius,
       seismicRadiusMult,
       comboMult,
@@ -492,6 +628,9 @@ export class GameStateManager {
       metaTaxMult,
       planetaryMult,
       reformBonusMult,
+      compoundMult,
+      treasuryMult,
+      imperialOverchargeMult,
       achievementMult,
       archivesMult,
       feverMult,
@@ -503,6 +642,7 @@ export class GameStateManager {
       manualBaseMult,
       manualMult,
       manualOverdriveMult,
+      overdriveDuration,
       vigilanceMult,
       busTier,
       busMult,
@@ -525,6 +665,10 @@ export class GameStateManager {
       sealsMult,
       seismicChargeTime,
       seismicValueMult,
+      quantumEchoChance,
+      expressSealMult,
+      expressCooldownCut,
+      autoAuditInterval,
       novaMaxCooldown,
       convoyValueMult,
       fraudBountyMult,
@@ -539,7 +683,7 @@ export class GameStateManager {
       { label: 'Taxe de timbre', value: s.taxMult },
       { label: 'Négociation fiscale', value: s.metaTaxMult },
       { label: 'Décret planétaire', value: s.planetaryMult },
-      { label: 'Bonus Réformes', value: s.reformBonusMult },
+      { label: 'Bonus Réformes (1,65^n)', value: s.reformBonusMult },
       { label: `Succès (${this.state.unlockedAchievements.length})`, value: s.achievementMult },
       { label: 'Combo actuel', value: s.comboMult },
       {
@@ -548,6 +692,18 @@ export class GameStateManager {
       },
       { label: 'Frappe manuelle (Poignet + Auto)', value: s.manualBaseMult }
     ];
+    if (s.compoundMult > 1) {
+      items.push({ label: 'Intérêts composés', value: s.compoundMult });
+    }
+    if (s.singularityMult > 1) {
+      items.push({ label: 'Singularité Cerfa', value: s.singularityMult });
+    }
+    if (s.treasuryMult > 1) {
+      items.push({ label: 'Trésor Impérial', value: s.treasuryMult });
+    }
+    if (s.imperialOverchargeMult > 1) {
+      items.push({ label: 'Surcharge Impériale (∞)', value: s.imperialOverchargeMult });
+    }
     if (s.ascensionMult > 1) {
       items.push({ label: `Ascension Planétaire (×${this.state.ascensionLevel})`, value: s.ascensionMult });
     }
@@ -563,16 +719,26 @@ export class GameStateManager {
     return items;
   }
 
+  isRunUpgradeInfinite(id) {
+    return id === 'taxe' && (this.state.currentEraIndex >= 3 || this.state.reforms >= 4);
+  }
+
   getUpgradeMaxLevel(id) {
     const upg = this.upgradeMap.get(id);
     if (!upg) return 0;
+    if (this.isRunUpgradeInfinite(id)) {
+      return 999;
+    }
     return upg.baseMax + this.getMetaLevel('permis_agrandissement') * 4;
   }
 
   getRunUpgradeCostAt(id, level) {
     const upg = this.upgradeMap.get(id);
     if (!upg) return Infinity;
-    let cost = upg.baseCost * (upg.costGrowth ** level);
+    let cost =
+      id === 'taxe' && level >= 14
+        ? upg.baseCost * (upg.costGrowth ** 14) * (1.24 ** (level - 14))
+        : upg.baseCost * (upg.costGrowth ** level);
     if (id === 'publicite' && this.getDecreeLevel('guilde_mecaniciens') > 0) {
       const discount = Math.min(0.65, this.getRunLevel('auto') * 0.08 * this.getDecreeLevel('guilde_mecaniciens'));
       cost *= 1 - discount;
@@ -654,13 +820,46 @@ export class GameStateManager {
     return total;
   }
 
-  isMetaUnlocked(id) {
+  getMetaLockReason(id) {
     const meta = this.metaMap.get(id);
-    if (!meta) return false;
-    if (!meta.requiresColLevels) return true;
-    const col = this.metaColMap.get(id);
-    if (!col) return true;
-    return this.getColumnInvestedLevels(col.id, id) >= meta.requiresColLevels;
+    if (!meta) return 'Inconnu';
+    if (typeof meta.requiresEra === 'number' && this.state.currentEraIndex < meta.requiresEra) {
+      return `Requiert Ère ${meta.requiresEra + 1}`;
+    }
+    if (typeof meta.requiresReforms === 'number' && this.state.reforms < meta.requiresReforms) {
+      return `Requiert ${meta.requiresReforms} Réformes (${this.state.reforms}/${meta.requiresReforms})`;
+    }
+    if (meta.requiresColLevels) {
+      const col = this.metaColMap.get(id);
+      const colInvested = col ? this.getColumnInvestedLevels(col.id, id) : 0;
+      if (colInvested < meta.requiresColLevels) {
+        return `Requiert ${meta.requiresColLevels} niv. ici (${colInvested}/${meta.requiresColLevels})`;
+      }
+    }
+    return null;
+  }
+
+  isMetaUnlocked(id) {
+    return this.getMetaLockReason(id) === null;
+  }
+
+  getUnlockedMetaCount() {
+    let unlocked = 0;
+    let total = 0;
+    for (const meta of this.metaMap.values()) {
+      if (meta.isInfinite) continue;
+      total += 1;
+      if (this.isMetaUnlocked(meta.id)) unlocked += 1;
+    }
+    return { unlocked, total };
+  }
+
+  getTotalMetaLevels() {
+    let total = 0;
+    for (const val of Object.values(this.state.metaUpgrades)) {
+      total += val || 0;
+    }
+    return total;
   }
 
   getMetaUpgradeCost(id) {
@@ -682,6 +881,7 @@ export class GameStateManager {
     const cost = this.getMetaUpgradeCost(id);
     this.state.seals -= cost;
     this.state.metaUpgrades[id] += 1;
+    this.checkAchievements();
     this.emitChange();
     return true;
   }
@@ -734,6 +934,41 @@ export class GameStateManager {
         return `Toutes les 90 s : convoi blindé jackpot ×${1 + level}`;
       case 'relance_decret':
         return `+${level} relance${level > 1 ? 's' : ''} de décret par réforme`;
+      case 'encre_depart':
+        return `Encre & Tapis niv. ${level} au départ`;
+      case 'subvention_exponentielle': {
+        const perReformPct = ((1.25 ** (level * 0.2) - 1) * 100).toFixed(1).replace('.', ',');
+        return `Croissance ×${(1.25 ** (this.state.reforms * level * 0.2)).toFixed(2).replace('.', ',')} (+${perReformPct} % / réforme)`;
+      }
+      case 'demarrage_foudroyant':
+        return `Ouverture en Fièvre ${8 * level} s + convoi immédiat`;
+      case 'onde_titan':
+        return `Rayon sismique +${level * 20} % · charge -${Math.round((1 - 0.9 ** level) * 100)} %`;
+      case 'cadence_eternelle':
+        return `Cadence d'Or ×${(2 + level * 0.5).toFixed(1).replace('.', ',')} (+${level * 2} s)`;
+      case 'frappe_quantique':
+        return `${level * 20} % de chance d'écho planétaire ×3`;
+      case 'douane_turbo':
+        return `Cachet Express ×${(1 + level * 0.6).toFixed(1).replace('.', ',')} · convois -${level * 15} % délai`;
+      case 'bureaux_satellites':
+        return `Foule ×${2 ** level} · +${level * 15} % validations passives`;
+      case 'singularite_cerfa':
+        return `Gains & foule ×${formatNumber(3 ** level, false)}`;
+      case 'double_majeur':
+        return `Décret Majeur multiplié ×${2 + level}`;
+      case 'audit_automatique':
+        return `Auto-rejet fraudeurs toutes les ${Math.max(6, 15 - level * 3)} s (Faux VIP manuel)`;
+      case 'banque_sceaux': {
+        const liveMult = (1 + Math.log10(1 + Math.max(0, this.state.seals)) * 0.65 * level).toFixed(2).replace('.', ',');
+        return `Sceaux +${level * 50} % · réserve actuelle : ×${liveMult}`;
+      }
+      case 'surcharge_imperiale': {
+        const mult = 1.14 ** level;
+        const multStr = mult < 100 ? mult.toFixed(2).replace('.', ',') : formatNumber(mult, true);
+        return `Puits infini · Gains ×${multStr} · Nova -${Math.round(
+          (1 - 0.96 ** Math.min(20, level)) * 100
+        )} %`;
+      }
       default:
         return '';
     }
@@ -741,13 +976,12 @@ export class GameStateManager {
 
   getReformThreshold() {
     const { peoplePerEntity } = this.computeStats();
-    const visualNeeded = Math.round(
-      450 * (1.16 ** Math.min(8, this.state.reforms)) + Math.max(0, this.state.reforms - 8) * 180
-    );
-    return Math.max(
-      this.data.constants.reformThresholdEntries,
-      Math.round(visualNeeded * Math.pow(peoplePerEntity, 0.72))
-    );
+    const r = this.state.reforms;
+    const visualBase =
+      r === 0 ? 1200 : Math.round(900 * (0.94 ** Math.min(8, r)) + Math.min(10, r) * 35);
+    const rawThreshold = Math.round(visualBase * Math.pow(peoplePerEntity, 0.92));
+    const minVisualThreshold = Math.round(240 * peoplePerEntity);
+    return Math.max(this.data.constants.reformThresholdEntries, rawThreshold, minVisualThreshold);
   }
 
   calculatePendingSeals() {
@@ -755,9 +989,15 @@ export class GameStateManager {
     if (this.state.runEntries < threshold) return 0;
     const { sealsMult } = this.computeStats();
     const overRatio = this.state.runEntries / threshold;
-    const reformScale = 1 + this.state.reforms * 0.55 + Math.pow(this.state.reforms, 1.35) * 0.45;
+    const cappedReforms = Math.min(8, this.state.reforms);
+    const reformScale =
+      1 +
+      cappedReforms * 0.55 +
+      Math.pow(cappedReforms, 1.25) * 0.3 +
+      Math.log2(1 + Math.max(0, this.state.reforms - 8)) * 2.4;
     const wealthBonus = 1 + Math.log10(1 + Math.max(0, this.state.runCurrencyEarned) / 1000) * 0.28;
-    const raw = 22 * Math.pow(overRatio, 0.72) * reformScale * wealthBonus * sealsMult;
+    const overBonus = 1 + Math.log2(Math.max(1, overRatio)) * 0.95;
+    const raw = 22 * overBonus * reformScale * wealthBonus * sealsMult;
     return Math.max(this.data.constants.reformThresholdSeals, Math.floor(raw));
   }
 
@@ -848,6 +1088,9 @@ export class GameStateManager {
     this.state.runUpgrades.publicite = this.getMetaLevel('clients_habitues');
     this.state.runUpgrades.taille = this.getMetaLevel('tampon_occasion');
     this.state.runUpgrades.auto = this.getMetaLevel('bras_rechange');
+    const encreStart = this.getMetaLevel('encre_depart');
+    this.state.runUpgrades.encre = encreStart;
+    this.state.runUpgrades.tapis = encreStart;
 
     this.state.currency = startCap;
     this.state.runCurrencyEarned = 0;
@@ -857,6 +1100,13 @@ export class GameStateManager {
     this.state.runStartedAt = Date.now();
     this.state.incomeBySource = { manual: 0, auto: 0, events: 0, fraud: 0 };
     this.buffs = this.createDefaultBuffs();
+
+    const startFever = this.getMetaLevel('demarrage_foudroyant');
+    if (startFever > 0) {
+      const stats = this.computeStats();
+      this.buffs.feverTimer = Math.min(stats.feverMaxCap, 8 * startFever);
+    }
+
     this.save();
     this.emitChange();
   }
@@ -887,6 +1137,10 @@ export class GameStateManager {
     if (metric === 'reforms') return this.state.reforms;
     if (metric === 'currentEraIndex') return this.state.currentEraIndex;
     if (metric === 'uniqueDecrees') return Object.keys(this.state.signedDecrees).length;
+    if (metric === 'totalMetaLevels') return this.getTotalMetaLevels();
+    if (metric === 'activeSynergies') return this.getActiveSynergies().length;
+    if (metric === 'ascensionLevel') return this.state.ascensionLevel || 0;
+    if (metric === 'surchargeLevel') return this.getMetaLevel('surcharge_imperiale');
     return this.state.statsTracker[metric] || 0;
   }
 
@@ -919,6 +1173,17 @@ export class GameStateManager {
       ) {
         this.state.reachedMilestones.push(milestone.id);
         this.state.seals += milestone.bonusSeals;
+        if (milestone.id === 'humanite') {
+          const cycleKey = String((this.state.ascensionLevel || 0) + 1);
+          const elapsed = Math.max(
+            1,
+            Math.floor((this.state.statsTracker.playTimeSec || 0) - (this.state.cycleStartedPlayTimeSec || 0))
+          );
+          const prevBest = this.state.bestTimesByCycle[cycleKey];
+          if (!prevBest || elapsed < prevBest) {
+            this.state.bestTimesByCycle[cycleKey] = elapsed;
+          }
+        }
         unlockedMilestones.push(milestone);
       }
     }
@@ -986,7 +1251,7 @@ export class GameStateManager {
     }
   }
 
-  sanitizeNumber(val, fallback = 0, min = 0, max = Number.MAX_SAFE_INTEGER) {
+  sanitizeNumber(val, fallback = 0, min = 0, max = 1e300) {
     if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
     return Math.min(max, Math.max(min, val));
   }
@@ -1053,15 +1318,26 @@ export class GameStateManager {
       }
     }
 
+    const cleanBestTimes = {};
+    if (parsed.bestTimesByCycle && typeof parsed.bestTimesByCycle === 'object' && !Array.isArray(parsed.bestTimesByCycle)) {
+      for (const [k, v] of Object.entries(parsed.bestTimesByCycle)) {
+        if (/^\d+$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+          cleanBestTimes[k] = Math.floor(v);
+        }
+      }
+    }
+
     const signedKeys = Object.keys(cleanDecrees);
     const cleanPriorityDecreeId =
       typeof parsed.priorityDecreeId === 'string' && cleanDecrees[parsed.priorityDecreeId] > 0
         ? parsed.priorityDecreeId
         : signedKeys[0] || null;
+    const hasPriorProgress =
+      this.sanitizeNumber(parsed.lifetimeEntries, 0, 0) > 0 || this.sanitizeNumber(parsed.reforms, 0, 0) > 0;
 
     this.state = {
       ...base,
-      version: 8,
+      version: 11,
       currency: this.sanitizeNumber(parsed.currency, 0, 0),
       runCurrencyEarned: this.sanitizeNumber(parsed.runCurrencyEarned, 0, 0),
       runEntries: Math.floor(this.sanitizeNumber(parsed.runEntries, 0, 0)),
@@ -1074,11 +1350,16 @@ export class GameStateManager {
       posture: VALID_POSTURES.includes(parsed.posture) ? parsed.posture : 'standard',
       doctrine: VALID_DOCTRINES.includes(parsed.doctrine) ? parsed.doctrine : 'equilibre',
       ascensionLevel: Math.floor(this.sanitizeNumber(parsed.ascensionLevel, 0, 0, 99)),
+      cycleStartedPlayTimeSec: this.sanitizeNumber(parsed.cycleStartedPlayTimeSec, 0, 0),
+      bestTimesByCycle: cleanBestTimes,
       dailyClaimedDate: typeof parsed.dailyClaimedDate === 'string' ? parsed.dailyClaimedDate : '',
       dailyProgress: cleanDaily,
-      onboardingStep: Math.floor(this.sanitizeNumber(parsed.onboardingStep, 0, 0, 3)),
+      onboardingStep: Math.floor(
+        this.sanitizeNumber(parsed.onboardingStep, hasPriorProgress ? 3 : 0, 0, 3)
+      ),
       seenImpostorIntro: Boolean(parsed.seenImpostorIntro),
       seenBossIntro: Boolean(parsed.seenBossIntro),
+      endingSeen: Boolean(parsed.endingSeen),
       runUpgrades: cleanRunUpgrades,
       metaUpgrades: cleanMetaUpgrades,
       signedDecrees: cleanDecrees,
@@ -1102,7 +1383,8 @@ export class GameStateManager {
         sfxVolume: sfxVol,
         musicVolume: musVol,
         reducedMotion: Boolean(oldSettings.reducedMotion),
-        autoBuyEnabled: Boolean(oldSettings.autoBuyEnabled)
+        autoBuyEnabled: Boolean(oldSettings.autoBuyEnabled),
+        hapticsEnabled: oldSettings.hapticsEnabled !== false
       },
       lastSavedAt: this.sanitizeNumber(parsed.lastSavedAt, Date.now(), 0)
     };
@@ -1119,9 +1401,15 @@ export class GameStateManager {
     const entries = Math.floor(estHitsPerSec * elapsedSec * stats.peoplePerEntity * 0.45);
     const currency = Math.floor(estHitsPerSec * elapsedSec * stats.baseEntityValue * 0.45);
     if (entries <= 0 && currency <= 0) return null;
-    this.recordValidation(entries, currency, 'auto');
+    const res = this.recordValidation(entries, currency, 'auto');
     this.save();
-    return { elapsedSec, entries, currency };
+    return {
+      elapsedSec,
+      entries,
+      currency,
+      triggeredVictory:
+        res.unlockedMilestones.some((m) => m.id === 'humanite') && !this.state.victoryDismissed
+    };
   }
 
   exportSaveJson() {

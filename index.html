@@ -27,6 +27,8 @@
       <span id="era-promo-sub">Gains ×2 · Bus Urbain débloqué</span>
     </div>
 
+    <button id="btn-skip-ending" class="skip-ending-btn hud-interactive hidden" type="button">Passer l'animation →</button>
+
     <!-- Top HUD -->
     <header class="top-hud">
       <div class="hud-left hud-interactive">
@@ -71,6 +73,7 @@
         <div class="sub-stat">Validés (partie) : <strong id="hud-run-entries" class="tabular">0</strong></div>
         <div class="sub-stat"><strong id="hud-humanity" class="tabular">0,0000 %</strong> de l'humanité</div>
         <div id="hud-seals-row" class="sub-stat hidden">Sceaux : <strong id="hud-seals" class="tabular">0</strong></div>
+        <div class="sub-stat">Temps : <strong id="hud-playtime" class="tabular">00:00</strong></div>
         <div id="hud-era-pill" class="era-pill">Ère I · Mairie</div>
         <div class="grade-progress-wrap" title="Progression vers le prochain grade">
           <div class="grade-meta">
@@ -86,9 +89,9 @@
     <!-- Floating Event & Notification Overlay (Decoupled from top HUD flex flow) -->
     <div id="event-center" class="event-center" aria-live="polite">
       <div id="toast-banner" class="toast-banner hidden"></div>
-      <div id="jam-banner" class="jam-banner hud-interactive hidden">
+      <div id="jam-banner" class="jam-banner hidden">
         <div class="jam-header">
-          <span id="jam-badge" class="badge-red">ALERTE GUICHET</span>
+          <span id="jam-badge" class="badge-red badge-with-ico"><svg class="badge-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L2 20h20L12 2zm0 6v5m0 3.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="jam-badge-label">ALERTE GUICHET</span></span>
           <strong id="jam-title">Bourrage Cerfa-9999</strong>
           <span id="jam-hits-left" class="mono">8/8</span>
         </div>
@@ -97,7 +100,7 @@
       </div>
       <div id="inspector-card" class="inspector-card hud-interactive hidden">
         <div class="inspector-top">
-          <span class="badge-black">AUDIT SURPRISE</span>
+          <span class="badge-black badge-with-ico"><svg class="badge-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><span>AUDIT SURPRISE</span></span>
           <span id="inspector-timer" class="mono">18 s</span>
         </div>
         <h3>Inspecteur Ministériel</h3>
@@ -117,6 +120,15 @@
         <span class="badge-red">DÉFI INSPECTEUR</span>
         <strong id="challenge-progress">0 / 20 dossiers</strong>
         <span id="challenge-clock" class="mono">6,5 s</span>
+      </div>
+      <div id="clause-banner" class="clause-banner hidden">
+        <div class="clause-top">
+          <span class="badge-gold badge-with-ico"><svg class="badge-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>CLAUSE EXPRESS</span></span>
+          <span id="clause-clock" class="mono">18 s</span>
+        </div>
+        <strong id="clause-title">Tamponner 8 dossiers sur la Voie Express</strong>
+        <div class="jam-bar-track"><div id="clause-bar-fill" class="clause-bar-fill"></div></div>
+        <span id="clause-progress" class="clause-progress mono">0 / 8</span>
       </div>
     </div>
 
@@ -247,6 +259,7 @@
           <h2 id="pause-heading">Bureau du Directeur</h2>
           <button id="btn-pause-close" class="circle-icon-btn" type="button" aria-label="Reprendre">✕</button>
         </div>
+        <p id="pause-playtime" class="pause-playtime">Temps total passé : 0 s</p>
 
         <div class="settings-list">
           <label class="setting-row slider-row">
@@ -260,6 +273,10 @@
           <label class="setting-row">
             <span>Réduire les secousses et flashs</span>
             <input id="toggle-reduced-motion" type="checkbox">
+          </label>
+          <label class="setting-row">
+            <span>Vibrations tactiles (Mobile)</span>
+            <input id="toggle-haptics" type="checkbox" checked>
           </label>
         </div>
 
@@ -336,6 +353,7 @@
         <div class="victory-foot">
           <button id="btn-victory-continue" class="btn-solid-lg" type="button">Continuer en Mode Infini</button>
           <button id="btn-victory-ascend" class="btn-outline-lg" type="button">Ascension Planétaire (×2 permanent)</button>
+          <button id="btn-victory-replay" class="btn-outline-sm" type="button">Revoir l'animation</button>
         </div>
       </div>
     </section>

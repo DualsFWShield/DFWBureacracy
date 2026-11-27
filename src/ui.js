@@ -1,4 +1,4 @@
-import { formatDuration, formatHumanityPercent, formatNumber } from './format.js';
+import { formatClock, formatDuration, formatHumanityPercent, formatNumber } from './format.js';
 
 const ICONS = {
   megaphone:
@@ -46,7 +46,13 @@ const ICONS = {
   soundOn:
     '<path d="M5 10v4h3.5l4.5 4V6L8.5 10H5Z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   soundOff:
-    '<path d="M5 10v4h3.5l4.5 4V6L8.5 10H5Z" fill="currentColor"/><path d="m16.5 9.5 4 5m0-5-4 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+    '<path d="M5 10v4h3.5l4.5 4V6L8.5 10H5Z" fill="currentColor"/><path d="m16.5 9.5 4 5m0-5-4 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  book:
+    '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  sparkle:
+    '<path d="M12 2.5 14.3 9l6.7 2.5-6.7 2.5L12 20.5 9.7 14 3 11.5 9.7 9 12 2.5Zm6.5 13 1 2.2 2.2 1-2.2 1-1 2.3-1-2.3-2.2-1 2.2-1 1-2.2Z" fill="currentColor"/>',
+  rocket:
+    '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09ZM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16.5" cy="7.5" r="1.2" fill="currentColor"/>'
 };
 
 const RARITY_LABELS = {
@@ -82,6 +88,7 @@ export class UIController {
     this.toastTimeout = null;
     this.eraBannerTimeout = null;
     this.lastGainedSeals = 0;
+    this.pendingOfflineVictory = false;
 
     this.cacheDom();
     this.buildDock();
@@ -92,6 +99,7 @@ export class UIController {
 
   cacheDom() {
     this.el = {
+      gameShell: document.getElementById('game-shell'),
       feverVignette: document.getElementById('fever-vignette'),
       eraPromoBanner: document.getElementById('era-promo-banner'),
       eraPromoTitle: document.getElementById('era-promo-title'),
@@ -104,6 +112,7 @@ export class UIController {
       btnPosture: document.getElementById('btn-posture'),
       postureLabel: document.getElementById('posture-label'),
       btnAutobuy: document.getElementById('btn-autobuy'),
+      eventCenter: document.getElementById('event-center'),
       toastBanner: document.getElementById('toast-banner'),
       jamBanner: document.getElementById('jam-banner'),
       jamHitsLeft: document.getElementById('jam-hits-left'),
@@ -115,6 +124,12 @@ export class UIController {
       challengeBanner: document.getElementById('challenge-banner'),
       challengeProgress: document.getElementById('challenge-progress'),
       challengeClock: document.getElementById('challenge-clock'),
+      clauseBanner: document.getElementById('clause-banner'),
+      clauseTitle: document.getElementById('clause-title'),
+      clauseClock: document.getElementById('clause-clock'),
+      clauseBarFill: document.getElementById('clause-bar-fill'),
+      clauseProgress: document.getElementById('clause-progress'),
+      toggleHaptics: document.getElementById('toggle-haptics'),
       hudCurrency: document.getElementById('hud-currency'),
       hudTps: document.getElementById('hud-tps'),
       hudRate: document.getElementById('hud-rate'),
@@ -189,10 +204,14 @@ export class UIController {
       victoryStats: document.getElementById('victory-stats'),
       btnVictoryContinue: document.getElementById('btn-victory-continue'),
       btnVictoryAscend: document.getElementById('btn-victory-ascend'),
+      btnVictoryReplay: document.getElementById('btn-victory-replay'),
+      btnSkipEnding: document.getElementById('btn-skip-ending'),
+      hudPlaytime: document.getElementById('hud-playtime'),
+      pausePlaytime: document.getElementById('pause-playtime'),
       dockWrapper: document.querySelector('.dock-wrapper'),
       hudSealsRow: document.getElementById('hud-seals-row'),
       hudSeals: document.getElementById('hud-seals'),
-      jamBadge: document.getElementById('jam-badge'),
+      jamBadge: document.getElementById('jam-badge-label') || document.getElementById('jam-badge'),
       jamTitle: document.getElementById('jam-title'),
       jamSub: document.getElementById('jam-sub'),
       ministryDoctrines: document.getElementById('ministry-doctrines')
@@ -225,7 +244,10 @@ export class UIController {
       costEl.className = 'dock-cost unaffordable';
       costEl.textContent = formatNumber(upg.baseCost, true);
 
-      btn.addEventListener('pointerenter', () => {
+      btn.addEventListener('pointerenter', (ev) => {
+        if ((ev.pointerType && ev.pointerType !== 'mouse') || window.innerWidth <= 720) {
+          return;
+        }
         this.hoveredUpgradeId = upg.id;
         this.updateTooltip();
       });
@@ -239,10 +261,13 @@ export class UIController {
       btn.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         this.sound.unlock();
-        this.hoveredUpgradeId = upg.id;
         if (this.infoMode) {
+          this.hoveredUpgradeId = upg.id;
           this.updateTooltip();
           return;
+        }
+        if (ev.pointerType === 'mouse' && window.innerWidth > 720) {
+          this.hoveredUpgradeId = upg.id;
         }
         this.tryBuyRunUpgrade(upg.id);
         this.startHoldRepeat(upg.id);
@@ -342,7 +367,10 @@ export class UIController {
       }
     });
 
-    this.el.btnReform.addEventListener('pointerenter', () => {
+    this.el.btnReform.addEventListener('pointerenter', (ev) => {
+      if ((ev.pointerType && ev.pointerType !== 'mouse') || window.innerWidth <= 720) {
+        return;
+      }
       this.hoveredUpgradeId = '__reform__';
       this.updateTooltip();
     });
@@ -399,6 +427,7 @@ export class UIController {
         for (const t of this.el.careerTabs.querySelectorAll('.career-tab')) {
           t.classList.toggle('active', t === tabBtn);
         }
+        if (this.el.careerBody) this.el.careerBody.scrollTop = 0;
         this.renderCareerBody();
       });
     }
@@ -419,6 +448,11 @@ export class UIController {
     });
     this.el.toggleReducedMotion.addEventListener('change', (ev) => {
       this.sm.state.settings.reducedMotion = ev.target.checked;
+      this.sm.save();
+    });
+    this.el.toggleHaptics?.addEventListener('change', (ev) => {
+      this.sm.state.settings.hapticsEnabled = ev.target.checked;
+      this.sound.setHapticsEnabled(ev.target.checked);
       this.sm.save();
     });
 
@@ -461,6 +495,9 @@ export class UIController {
     this.el.btnConfirmImport.addEventListener('click', () => {
       try {
         this.sm.importSaveJson(this.el.saveIoArea.value);
+        this.el.gameShell?.classList.remove('ending-active');
+        this.el.btnSkipEnding?.classList.add('hidden');
+        this.el.modalVictory?.classList.add('hidden');
         this.sim.resetForNewRun();
         this.clearEventBanners();
         this.syncSettingsUI();
@@ -489,6 +526,9 @@ export class UIController {
     });
     this.el.btnConfirmReset.addEventListener('click', () => {
       this.sm.hardReset();
+      this.el.gameShell?.classList.remove('ending-active');
+      this.el.btnSkipEnding?.classList.add('hidden');
+      this.el.modalVictory?.classList.add('hidden');
       this.sim.resetForNewRun();
       this.clearEventBanners();
       this.syncSettingsUI();
@@ -503,32 +543,65 @@ export class UIController {
 
     this.el.btnClaimOffline.addEventListener('click', () => {
       this.el.modalOffline.classList.add('hidden');
-      this.sim.setPaused(false);
+      if (this.pendingOfflineVictory) {
+        this.pendingOfflineVictory = false;
+        this.sim.startEndingAnimation();
+      } else {
+        this.sim.setPaused(false);
+      }
     });
     this.el.btnVictoryContinue.addEventListener('click', () => {
       this.sm.state.victoryDismissed = true;
       this.sm.save();
+      this.el.gameShell?.classList.remove('ending-active');
+      this.sim.finishEndingAnimation();
       this.el.modalVictory.classList.add('hidden');
       this.sim.setPaused(false);
     });
     if (this.el.btnVictoryAscend) {
       this.el.btnVictoryAscend.addEventListener('click', () => {
         const res = this.sm.performAscension();
+        this.el.gameShell?.classList.remove('ending-active');
+        this.sim.finishEndingAnimation();
         this.sim.resetForNewRun();
         this.clearEventBanners();
         this.el.modalVictory.classList.add('hidden');
         this.sim.setPaused(false);
         this.sound.playEraFanfare();
         this.updateHUD();
-        this.showToast(`Ascension Planétaire ×${res.tier} activée ! Gains ×${2 ** res.tier} & +${res.bonusSeals} Sceaux !`, 'red');
+        const dir = this.sm.getAscensionDirective(res.tier);
+        const keptMsg = res.keptDecreeName ? ` · ★ ${res.keptDecreeName} conservé` : '';
+        this.showToast(`${dir.name} activé ! ${dir.desc}${keptMsg} (+${res.bonusSeals} Sceaux)`, 'red');
       });
     }
+    this.el.btnSkipEnding?.addEventListener('click', () => {
+      this.sim.skipEndingAnimation();
+    });
+    this.el.btnVictoryReplay?.addEventListener('click', () => {
+      this.el.modalVictory.classList.add('hidden');
+      this.sim.startEndingAnimation({ isReplay: true });
+    });
   }
 
   clearEventBanners() {
     this.el.jamBanner.classList.add('hidden');
     this.el.inspectorCard.classList.add('hidden');
     this.el.challengeBanner.classList.add('hidden');
+    this.el.clauseBanner?.classList.add('hidden');
+    this.syncEventCenterLayout();
+  }
+
+  syncEventCenterLayout() {
+    const ec = this.el.eventCenter;
+    if (!ec) return;
+    const inspectorOpen = !this.el.inspectorCard.classList.contains('hidden');
+    const hasBanner =
+      !this.el.jamBanner.classList.contains('hidden') ||
+      inspectorOpen ||
+      !this.el.challengeBanner.classList.contains('hidden') ||
+      Boolean(this.el.clauseBanner && !this.el.clauseBanner.classList.contains('hidden'));
+    ec.classList.toggle('inspector-active', inspectorOpen);
+    ec.classList.toggle('has-banner', hasBanner);
   }
 
   hasBlockingModalOpen() {
@@ -550,12 +623,16 @@ export class UIController {
   }
 
   syncSettingsUI() {
-    const { sfxVolume, musicVolume, reducedMotion } = this.sm.state.settings;
+    const { sfxVolume, musicVolume, reducedMotion, hapticsEnabled } = this.sm.state.settings;
     this.sound.setSfxVolume(sfxVolume);
     this.sound.setMusicVolume(musicVolume);
+    this.sound.setHapticsEnabled(hapticsEnabled !== false);
     this.el.sliderSfx.value = Math.round(sfxVolume * 100);
     this.el.sliderMusic.value = Math.round(musicVolume * 100);
     this.el.toggleReducedMotion.checked = reducedMotion;
+    if (this.el.toggleHaptics) {
+      this.el.toggleHaptics.checked = hapticsEnabled !== false;
+    }
     const isMuted = sfxVolume <= 0.01 && musicVolume <= 0.01;
     this.el.iconSound.innerHTML = isMuted ? ICONS.soundOff : ICONS.soundOn;
   }
@@ -564,6 +641,7 @@ export class UIController {
     if (window.innerWidth <= 720 && !this.el.dockTooltip.classList.contains('hidden')) {
       return;
     }
+    this.syncEventCenterLayout();
     if (this.toastTimeout) clearTimeout(this.toastTimeout);
     this.el.toastBanner.textContent = message;
     this.el.toastBanner.className = `toast-banner ${variant === 'red' ? 'red' : ''}`;
@@ -576,13 +654,41 @@ export class UIController {
   handleMilestone(milestone) {
     this.showToast(`Grade : ${milestone.title} (${milestone.rewardText})`, 'red');
     if (milestone.id === 'humanite' && !this.sm.state.victoryDismissed) {
-      this.sim.setPaused(true);
-      this.el.victoryStats.innerHTML = `
-        <div class="offline-box"><span>Total validés</span><strong>${formatNumber(this.sm.state.lifetimeEntries, true)}</strong></div>
-        <div class="offline-box"><span>Meilleur combo</span><strong>×${this.sm.state.bestCombo}</strong></div>
-      `;
-      this.el.modalVictory.classList.remove('hidden');
+      this.sim.startEndingAnimation();
     }
+  }
+
+  handleEndingStart() {
+    this.el.modalDecrees?.classList.add('hidden');
+    this.el.modalMinistry?.classList.add('hidden');
+    this.el.modalCareer?.classList.add('hidden');
+    this.el.modalPause?.classList.add('hidden');
+    this.el.gameShell?.classList.add('ending-active');
+    this.clearEventBanners();
+    this.el.toastBanner?.classList.add('hidden');
+    this.el.btnSkipEnding?.classList.remove('hidden');
+  }
+
+  handleEndingRevealModal() {
+    this.el.btnSkipEnding?.classList.add('hidden');
+    const s = this.sm.state;
+    const cycleKey = String((s.ascensionLevel || 0) + 1);
+    const bestSec = s.bestTimesByCycle?.[cycleKey];
+    const timeLabel = bestSec
+      ? `${formatClock(s.statsTracker.playTimeSec)} (PB Cycle : ${formatClock(bestSec)})`
+      : formatClock(s.statsTracker.playTimeSec);
+    this.el.victoryStats.innerHTML = `
+      <div class="offline-box"><span>Total validés</span><strong>${formatNumber(s.lifetimeEntries, true)}</strong></div>
+      <div class="offline-box"><span>Temps total</span><strong>${timeLabel}</strong></div>
+      <div class="offline-box"><span>Réformes</span><strong>${formatNumber(s.reforms, false)}</strong></div>
+      <div class="offline-box"><span>Meilleur combo</span><strong>×${formatNumber(s.bestCombo, true)}</strong></div>
+    `;
+    if (this.el.btnVictoryAscend) {
+      const nextLevel = (s.ascensionLevel || 0) + 1;
+      const nextDir = this.sm.getAscensionDirective(nextLevel);
+      this.el.btnVictoryAscend.textContent = `Ascension · ${nextDir.name} (×${formatNumber(2 ** nextLevel, true)})`;
+    }
+    this.el.modalVictory.classList.remove('hidden');
   }
 
   handleEraUp(era) {
@@ -603,6 +709,7 @@ export class UIController {
   }
 
   showOfflineModal(offline) {
+    this.pendingOfflineVictory = Boolean(offline?.triggeredVictory);
     this.sim.setPaused(true);
     this.el.offlineDuration.textContent = `Absence de ${formatDuration(offline.elapsedSec)} — vos bras automatiques ont continué à tamponner.`;
     this.el.offlineCurrency.textContent = `+${formatNumber(offline.currency, true)}`;
@@ -613,39 +720,65 @@ export class UIController {
   updateJamBanner(jam) {
     if (!jam) {
       this.el.jamBanner.classList.add('hidden');
+      this.syncEventCenterLayout();
       return;
     }
+    const bossMult = this.sm.getAscensionDirective().bossSupremeMult || 6;
     this.el.jamBadge.textContent = jam.isBoss ? 'CRISE PLANÉTAIRE' : 'ALERTE GUICHET';
     this.el.jamTitle.textContent = jam.isBoss ? 'Méga-Audit Cerfa-Ω' : 'Bourrage Cerfa-9999';
     this.el.jamSub.textContent = jam.isBoss
-      ? 'Rejetez les Faux VIP (-4 PV) et frappez la pile Ω → Décret Suprême ×6 !'
+      ? `Rejetez les Faux VIP (-4 PV) et frappez la pile Ω → Décret Suprême ×${bossMult} !`
       : "Frappez la pile au centre pour tout valider d'un coup !";
     this.el.jamBanner.classList.remove('hidden');
     this.el.jamHitsLeft.textContent = `${Math.ceil(jam.hp)}/${jam.maxHp}`;
     this.el.jamBarFill.style.width = `${Math.max(0, (jam.hp / jam.maxHp) * 100)}%`;
+    this.syncEventCenterLayout();
   }
 
   updateInspectorPrompt(pending) {
     if (!pending) {
       this.el.inspectorCard.classList.add('hidden');
+      this.syncEventCenterLayout();
       return;
     }
+    this.dismissTooltip();
     this.el.inspectorCard.classList.remove('hidden');
     this.el.inspectorTimer.textContent = `${Math.ceil(pending.timeLeft)} s`;
+    this.syncEventCenterLayout();
   }
 
   updateChallengeBanner(challenge) {
     if (!challenge) {
       this.el.challengeBanner.classList.add('hidden');
+      this.syncEventCenterLayout();
       return;
     }
     this.el.challengeBanner.classList.remove('hidden');
     this.el.challengeProgress.textContent = `${challenge.count} / ${challenge.target} dossiers`;
     this.el.challengeClock.textContent = `${Math.max(0, challenge.timeLeft).toFixed(1).replace('.', ',')} s`;
+    this.syncEventCenterLayout();
+  }
+
+  updateClauseBanner(clause) {
+    if (!this.el.clauseBanner) return;
+    if (!clause) {
+      this.el.clauseBanner.classList.add('hidden');
+      this.syncEventCenterLayout();
+      return;
+    }
+    this.el.clauseBanner.classList.remove('hidden');
+    this.el.clauseTitle.textContent = clause.title;
+    this.el.clauseClock.textContent = `${Math.ceil(Math.max(0, clause.timeLeft))} s`;
+    this.el.clauseProgress.textContent = `${clause.count} / ${clause.target}`;
+    this.el.clauseBarFill.style.width = `${Math.min(100, (clause.count / clause.target) * 100)}%`;
+    this.syncEventCenterLayout();
   }
 
   openPauseModal() {
     this.sim.setPaused(true);
+    if (this.el.pausePlaytime) {
+      this.el.pausePlaytime.textContent = `Temps total passé : ${formatDuration(this.sm.state.statsTracker.playTimeSec)}`;
+    }
     this.el.resetConfirmBox.classList.add('hidden');
     this.el.saveIoArea.classList.add('hidden');
     this.el.saveExportRow.classList.add('hidden');
@@ -668,6 +801,7 @@ export class UIController {
       t.classList.toggle('active', t.dataset.tab === 'stats');
     }
     this.renderCareerBody();
+    if (this.el.careerBody) this.el.careerBody.scrollTop = 0;
     this.updateHUD();
     this.el.modalCareer.classList.remove('hidden');
   }
@@ -695,6 +829,14 @@ export class UIController {
 
       const daily = this.sm.getDailyChallenge();
       const doctrine = this.sm.getCurrentDoctrine();
+      const sealWord = s.seals === 1 ? 'Sceau' : 'Sceaux';
+      const bestEntries = Object.entries(s.bestTimesByCycle || {});
+      const recordsHtml =
+        bestEntries.length > 0
+          ? `<div style="margin:0 0 12px;font-size:11.5px;color:var(--ink-muted);font-weight:700;">Records 8,2B : ${bestEntries
+              .map(([cy, sec]) => `Cycle ${cy} · ${formatClock(sec)}`)
+              .join(' · ')}</div>`
+          : '';
       const historyHtml =
         s.runHistory.length > 0
           ? `<h3 style="margin:14px 0 6px;font-size:13.5px;">Historique des réformes</h3>
@@ -705,7 +847,7 @@ export class UIController {
                      `<div class="history-row"><span>Réforme #${h.reform} (${h.eraShort})</span><span>${formatNumber(
                        h.entries,
                        true
-                     )} · ${formatDuration(h.durationSec)} · +${formatNumber(h.sealsGained, false)} Sceaux</span></div>`
+                     )} · ${formatDuration(h.durationSec)} · +${formatNumber(h.sealsGained, false)} ${h.sealsGained === 1 ? 'Sceau' : 'Sceaux'}</span></div>`
                  )
                  .join('')}
              </div>`
@@ -717,11 +859,12 @@ export class UIController {
             <span>Défi du Jour · ${daily.title}</span>
             <span class="mono">${daily.claimed ? `Validé (+${daily.reward} Sceaux)` : `${daily.progress} / ${daily.target} (+${daily.reward} Sceaux)`}</span>
           </div>
-          <div class="daily-sub">Cabinet : ${doctrine ? doctrine.name : 'Cabinet Équilibré'}${s.ascensionLevel > 0 ? ` · Ascension ×${s.ascensionLevel}` : ''} · Réserve : ${formatNumber(s.seals, false)} Sceaux</div>
+          <div class="daily-sub">Cabinet : ${doctrine ? doctrine.name : 'Cabinet Équilibré'}${s.ascensionLevel > 0 ? ` · ${stats.ascensionDirective.name} (${stats.ascensionDirective.desc})` : ''} · Réserve : ${formatNumber(s.seals, false)} ${sealWord}</div>
         </div>
+        ${recordsHtml}
         <div class="stats-grid">
           <div class="stat-card"><span>Temps de service</span><strong>${formatDuration(s.statsTracker.playTimeSec)}</strong></div>
-          <div class="stat-card"><span>Meilleur combo</span><strong>×${s.bestCombo}</strong></div>
+          <div class="stat-card"><span>Meilleur combo</span><strong>×${formatNumber(s.bestCombo, true)}</strong></div>
           <div class="stat-card"><span>Fraudeurs / Faux VIP refusés</span><strong>${s.statsTracker.fraudstersCaught}</strong></div>
           <div class="stat-card"><span>1 silhouette vaut</span><strong>${formatNumber(stats.peoplePerEntity, false)} pers.</strong></div>
         </div>
@@ -778,9 +921,10 @@ export class UIController {
             .map((d) => {
               const rawLvl = this.sm.getRawDecreeLevel(d.id);
               const isMajor = s.priorityDecreeId === d.id && rawLvl > 0;
+              const majorMult = this.sm.getMajorDecreeFactor();
               return `
                 <div class="codex-item ${rawLvl === 0 ? 'locked' : ''}${isMajor ? ' major' : ''}">
-                  <h4><span>${isMajor ? '★ ' : ''}${d.name}</span><span class="mono">${rawLvl > 0 ? `Niv. ${rawLvl}${isMajor ? ' · Majeur ×2' : ''}` : RARITY_LABELS[d.rarity]}</span></h4>
+                  <h4><span>${isMajor ? '★ ' : ''}${d.name}</span><span class="mono">${rawLvl > 0 ? `Niv. ${rawLvl}${isMajor ? ` · Majeur ×${majorMult}` : ''}` : RARITY_LABELS[d.rarity]}</span></h4>
                   <p>${d.description}</p>
                 </div>
               `;
@@ -870,13 +1014,27 @@ export class UIController {
     this.sim.setPaused(true);
     this.renderMinistryModal();
     this.el.modalMinistry.classList.remove('hidden');
+    if (this.el.ministryColumns) {
+      this.el.ministryColumns.scrollTop = 0;
+    }
+    this.el.ministryDoctrines?.querySelector('.doctrine-btn.active')?.scrollIntoView({
+      behavior: 'auto',
+      inline: 'center',
+      block: 'nearest'
+    });
   }
 
   renderMinistryModal() {
     const s = this.sm.state;
+    const { unlocked: metaUnlocked, total: metaTotal } = this.sm.getUnlockedMetaCount();
+    const majorMult = this.sm.getMajorDecreeFactor();
     this.el.ministrySeals.textContent = formatNumber(s.seals, false);
+    const sealsLabelEl = document.querySelector('.ministry-seals-label');
+    if (sealsLabelEl) {
+      sealsLabelEl.textContent = s.seals === 1 ? 'Sceau de réforme' : 'Sceaux de réforme';
+    }
     this.el.ministryGained.textContent = `Cette réforme +${formatNumber(this.lastGainedSeals, false)}`;
-    this.el.ministrySummary.textContent = `Réformes : ${s.reforms} · Total des validés : ${formatNumber(s.lifetimeEntries, true)}`;
+    this.el.ministrySummary.innerHTML = `Temps : ${formatClock(s.statsTracker.playTimeSec)} · Réformes : ${s.reforms} · Validés : ${formatNumber(s.lifetimeEntries, true)} <span class="ministry-unlock-pill">Débloquées : ${metaUnlocked} / ${metaTotal}</span> <span class="ministry-scroll-hint">32 paliers + ∞ · défilez ↓</span>`;
 
     if (this.el.ministryDoctrines) {
       this.el.ministryDoctrines.innerHTML = '';
@@ -906,16 +1064,16 @@ export class UIController {
 
       for (const meta of col.upgrades) {
         const lvl = this.sm.getMetaLevel(meta.id);
-        const maxed = lvl >= meta.maxLevel;
-        const unlocked = this.sm.isMetaUnlocked(meta.id);
-        const colInvested = unlocked ? 0 : this.sm.getColumnInvestedLevels(col.id, meta.id);
+        const maxed = !meta.isInfinite && lvl >= meta.maxLevel;
+        const lockReason = this.sm.getMetaLockReason(meta.id);
+        const unlocked = lockReason === null;
         const cost = this.sm.getMetaUpgradeCost(meta.id);
         const canBuy = this.sm.canBuyMetaUpgrade(meta.id);
         const displayLvl = maxed ? lvl : lvl + 1;
         const desc = this.sm.formatMetaEffect(meta, displayLvl);
 
         const row = document.createElement('div');
-        row.className = unlocked ? 'meta-row' : 'meta-row locked';
+        row.className = `${unlocked ? 'meta-row' : 'meta-row locked'}${meta.isInfinite ? ' infinite' : ''}`;
 
         const iconBox = document.createElement('div');
         iconBox.className = 'meta-icon-circle';
@@ -924,9 +1082,7 @@ export class UIController {
         const info = document.createElement('div');
         info.className = 'meta-info';
         info.innerHTML = `<h4>${meta.name}</h4><p>${maxed ? desc : `→ ${desc}`}</p>${
-          unlocked
-            ? ''
-            : `<span class="meta-lock-badge">Requiert ${meta.requiresColLevels} niv. ici (${colInvested}/${meta.requiresColLevels})</span>`
+          unlocked ? '' : `<span class="meta-lock-badge">${lockReason}</span>`
         }`;
 
         const buyCol = document.createElement('div');
@@ -950,7 +1106,7 @@ export class UIController {
           });
           const lvlSpan = document.createElement('span');
           lvlSpan.className = 'meta-lvl';
-          lvlSpan.textContent = `Niv. ${lvl} / ${meta.maxLevel}`;
+          lvlSpan.textContent = meta.isInfinite ? `Niv. ${lvl} / ∞` : `Niv. ${lvl} / ${meta.maxLevel}`;
           buyCol.append(btn, lvlSpan);
         }
 
@@ -974,11 +1130,13 @@ export class UIController {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = `signed-chip${isMajor ? ' major' : ''}`;
-        chip.title = 'Cliquer pour définir comme Décret Majeur (effet ×2)';
-        chip.textContent = `${isMajor ? '★ ' : ''}${dec.name}${count > 1 ? ` ×${count}` : ''}${isMajor ? ' (×2)' : ''}`;
+        chip.title = `Cliquer pour définir comme Décret Majeur (effet ×${majorMult})`;
+        chip.textContent = `${isMajor ? '★ ' : ''}${dec.name}${count > 1 ? ` ×${count}` : ''}${isMajor ? ` (×${majorMult})` : ''}`;
         const showPreview = () => {
-          const prefix = s.priorityDecreeId === id ? '★ DÉCRET MAJEUR (×2) · ' : '';
-          this.el.decreeChipPreview.textContent = `${prefix}${dec.name} (Niv. ${count}) : ${dec.description}`;
+          const prefix = s.priorityDecreeId === id ? `★ DÉCRET MAJEUR (×${majorMult}) · ` : '';
+          const levelText =
+            s.priorityDecreeId === id ? `Niv. ${count} → effet Niv. ${count * majorMult}` : `Niv. ${count}`;
+          this.el.decreeChipPreview.textContent = `${prefix}${dec.name} (${levelText}) : ${dec.description}`;
           this.el.decreeChipPreview.classList.remove('hidden');
         };
         chip.addEventListener('pointerenter', showPreview);
@@ -990,7 +1148,7 @@ export class UIController {
           }
           const updatedDec = this.sm.decreeMap.get(id);
           if (updatedDec) {
-            this.el.decreeChipPreview.textContent = `★ DÉCRET MAJEUR (×2) · ${updatedDec.name} (Niv. ${count} → effet Niv. ${count * 2}) : ${updatedDec.description}`;
+            this.el.decreeChipPreview.textContent = `★ DÉCRET MAJEUR (×${majorMult}) · ${updatedDec.name} (Niv. ${count} → effet Niv. ${count * majorMult}) : ${updatedDec.description}`;
             this.el.decreeChipPreview.classList.remove('hidden');
           }
         });
@@ -999,7 +1157,7 @@ export class UIController {
       if (s.priorityDecreeId && this.sm.decreeMap.has(s.priorityDecreeId)) {
         const majorDec = this.sm.decreeMap.get(s.priorityDecreeId);
         const majorLvl = this.sm.getRawDecreeLevel(s.priorityDecreeId);
-        this.el.decreeChipPreview.textContent = `★ Décret Majeur (×2) : ${majorDec.name} (Niv. ${majorLvl} → effet ×2) · touchez un décret pour basculer`;
+        this.el.decreeChipPreview.textContent = `★ Décret Majeur (×${majorMult}) : ${majorDec.name} (Niv. ${majorLvl} → effet Niv. ${majorLvl * majorMult}) · touchez un décret pour basculer`;
         this.el.decreeChipPreview.classList.remove('hidden');
       }
     }
@@ -1034,9 +1192,11 @@ export class UIController {
       this.el.tooltipLevel.textContent = `${formatNumber(this.sm.state.runEntries, true)} / ${formatNumber(threshold, true)}`;
       this.el.tooltipDesc.textContent =
         'Réinitialise les améliorations du guichet pour signer un Décret et investir des Sceaux permanents.';
+      const pendingUnit = pending === 1 ? 'Sceau' : 'Sceaux';
+      const reserveUnit = this.sm.state.seals === 1 ? 'Sceau' : 'Sceaux';
       this.el.tooltipCost.textContent = this.sm.canReform()
-        ? `Gain immédiat : +${formatNumber(pending, false)} Sceaux`
-        : `Objectif : ${formatNumber(threshold, true)} · Réserve : ${formatNumber(this.sm.state.seals, false)} Sceaux`;
+        ? `Gain immédiat : +${formatNumber(pending, false)} ${pendingUnit}`
+        : `Objectif : ${formatNumber(threshold, true)} · Réserve : ${formatNumber(this.sm.state.seals, false)} ${reserveUnit}`;
       this.el.tooltipHint.textContent = isTouchUi ? 'Appuyer pour ouvrir' : 'Touche R';
       this.el.dockTooltip.classList.remove('hidden');
       return;
@@ -1047,10 +1207,11 @@ export class UIController {
 
     const lvl = this.sm.getRunLevel(upg.id);
     const maxLvl = this.sm.getUpgradeMaxLevel(upg.id);
+    const maxLabel = this.sm.isRunUpgradeInfinite(upg.id) ? '∞' : maxLvl;
     const bulk = this.sm.getRunUpgradeBulk(upg.id);
 
     this.el.tooltipTitle.textContent = upg.name;
-    this.el.tooltipLevel.textContent = `Niv. ${lvl} / ${maxLvl}`;
+    this.el.tooltipLevel.textContent = `Niv. ${lvl} / ${maxLabel}`;
     this.el.tooltipDesc.textContent = upg.shortDesc;
     this.el.tooltipCost.textContent = bulk.maxed
       ? 'Niveau maximal atteint'
@@ -1080,6 +1241,9 @@ export class UIController {
       this.el.hudSealsRow.classList.toggle('hidden', s.seals === 0 && s.reforms === 0);
       this.el.hudSeals.textContent = formatNumber(s.seals, false);
     }
+    if (this.el.hudPlaytime) {
+      this.el.hudPlaytime.textContent = formatClock(s.statsTracker.playTimeSec);
+    }
 
     const eraLabel = isNarrow ? `Ère ${stats.era.index + 1} · ${stats.era.shortName}` : stats.era.name;
     this.el.hudEraPill.textContent = nextEra
@@ -1087,7 +1251,12 @@ export class UIController {
       : `${eraLabel} · MAX`;
 
     const { current, next, ratio } = this.sm.getMilestoneProgress();
-    this.el.hudGradeName.textContent = current ? current.title : 'Citoyen Anonyme';
+    const gradeTitle = current
+      ? isNarrow && current.id === 'humanite'
+        ? 'Humanité 100 %'
+        : current.title
+      : 'Citoyen Anonyme';
+    this.el.hudGradeName.textContent = gradeTitle;
     this.el.hudGradeNext.textContent = next ? `→ ${formatNumber(next.threshold, true)}` : 'MAX';
     this.el.hudGradeFill.style.width = `${Math.round(ratio * 100)}%`;
 
@@ -1120,13 +1289,25 @@ export class UIController {
     }
 
     const pills = [];
+    if (s.ascensionLevel > 0 && stats.ascensionDirective?.badge) {
+      pills.push({ label: stats.ascensionDirective.badge, cls: 'gold' });
+    }
+    if (this.sim.priorityLane !== null) {
+      pills.push({ label: isNarrow ? 'VOIE ×2,5' : 'VOIE EXPRESS ×2,5', cls: 'red' });
+    }
     const feverFactor = this.sm.hasSynergy('syn_fievre') ? '×3,2' : '×2,5';
     if (b.supremeDecreeTimer > 0) {
-      pills.push({ label: `DÉCRET SUPRÊME ×6 · ${Math.ceil(b.supremeDecreeTimer)} s`, cls: 'gold' });
+      pills.push({
+        label: `DÉCRET SUPRÊME ×${stats.ascensionDirective?.bossSupremeMult || 6} · ${Math.ceil(b.supremeDecreeTimer)} s`,
+        cls: 'gold'
+      });
     }
     if (b.feverTimer > 0) pills.push({ label: `FIÈVRE ${feverFactor} · ${Math.ceil(b.feverTimer)} s`, cls: 'red' });
     if (b.manualOverdriveTimer > 0) {
-      pills.push({ label: `CADENCE D'OR ×2,0 · ${Math.ceil(b.manualOverdriveTimer)} s`, cls: 'gold' });
+      pills.push({
+        label: `CADENCE D'OR ×${stats.manualOverdriveMult.toFixed(1).replace('.', ',')} · ${Math.ceil(b.manualOverdriveTimer)} s`,
+        cls: 'gold'
+      });
     }
     if (b.auditStreak > 0) {
       pills.push({ label: `Vigilance ×${b.auditStreak}`, cls: 'gold' });
@@ -1138,7 +1319,9 @@ export class UIController {
     if (b.enlargementPartyTimer > 0) pills.push({ label: `Fête · ${Math.ceil(b.enlargementPartyTimer)} s`, cls: '' });
     if (b.vortexTimer > 0) pills.push({ label: `Vortex · ${Math.ceil(b.vortexTimer)} s`, cls: 'red' });
 
-    this.el.buffPills.innerHTML = pills
+    const visiblePills =
+      isNarrow && pills.length > 4 ? [...pills.slice(0, 3), { label: `+${pills.length - 3}`, cls: '' }] : pills;
+    this.el.buffPills.innerHTML = visiblePills
       .map((p) => `<span class="buff-pill ${p.cls}">${p.label}</span>`)
       .join('');
 

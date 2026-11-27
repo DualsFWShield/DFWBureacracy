@@ -27,7 +27,10 @@ async function bootstrapGame() {
     onAchievement: (ach) => uiController?.handleAchievement(ach),
     onJamUpdate: (jam) => uiController?.updateJamBanner(jam),
     onInspectorPrompt: (pending) => uiController?.updateInspectorPrompt(pending),
-    onChallengeUpdate: (challenge) => uiController?.updateChallengeBanner(challenge)
+    onChallengeUpdate: (challenge) => uiController?.updateChallengeBanner(challenge),
+    onClauseUpdate: (clause) => uiController?.updateClauseBanner(clause),
+    onEndingStart: () => uiController?.handleEndingStart(),
+    onEndingRevealModal: () => uiController?.handleEndingRevealModal()
   });
 
   const offlineGains = stateManager.load();
@@ -42,6 +45,7 @@ async function bootstrapGame() {
 
   // Unified Pointer Controls on Canvas (left click/tap = stamp, right click = reject fraud)
   canvas.addEventListener('pointerdown', (ev) => {
+    if (simulation.endingAnim?.active) return;
     if (ev.pointerType === 'mouse' && ev.button === 2) {
       return;
     }
@@ -55,11 +59,21 @@ async function bootstrapGame() {
     }
     uiController.dismissTooltip();
     const world = renderer.screenToWorld(ev.clientX, ev.clientY);
+    if (ev.pointerType && ev.pointerType !== 'mouse' && !simulation.paused) {
+      const tapped = simulation.findBadActorAt(world.x, world.y, 26 / renderer.getActiveScale());
+      if (tapped) {
+        simulation.triggerReject(tapped.x, tapped.y);
+        return;
+      }
+    }
     simulation.handlePointerDown(world.x, world.y);
   });
 
   canvas.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
+    if (simulation.cancelCharge()) {
+      return;
+    }
     const world = renderer.screenToWorld(ev.clientX, ev.clientY);
     simulation.triggerReject(world.x, world.y);
   });
@@ -78,7 +92,16 @@ async function bootstrapGame() {
     if (document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT') {
       return;
     }
+    if (simulation.endingAnim?.active && !uiController.hasBlockingModalOpen()) {
+      if (ev.key === 'Escape') {
+        simulation.skipEndingAnimation();
+      }
+      return;
+    }
     if (ev.key === 'Escape') {
+      if (!uiController.hasBlockingModalOpen() && simulation.cancelCharge()) {
+        return;
+      }
       if (!uiController.el.modalCareer.classList.contains('hidden')) {
         uiController.closeCareerModal();
       } else if (!uiController.el.modalPause.classList.contains('hidden')) {
@@ -92,8 +115,10 @@ async function bootstrapGame() {
       return;
     }
 
-    if (ev.key >= '1' && ev.key <= '8') {
-      const idx = Number(ev.key) - 1;
+    const digitMatch =
+      /^(?:Digit|Numpad)([1-8])$/.exec(ev.code) || (ev.key >= '1' && ev.key <= '8' ? [null, ev.key] : null);
+    if (digitMatch) {
+      const idx = Number(digitMatch[1]) - 1;
       const upg = stateManager.data.runUpgrades[idx];
       if (upg) {
         soundEngine.unlock();
