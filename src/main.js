@@ -1,0 +1,177 @@
+import { SoundEngine } from './audio.js';
+import { GameRenderer } from './renderer.js';
+import { GameSimulation } from './simulation.js';
+import { GameStateManager } from './state.js';
+import { UIController } from './ui.js';
+
+async function bootstrapGame() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const response = await fetch('./data/game-data.json');
+  if (!response.ok) {
+    throw new Error(`Impossible de charger game-data.json (${response.status})`);
+  }
+  const gameData = await response.json();
+
+  const canvas = document.getElementById('game-canvas');
+  const stateManager = new GameStateManager(gameData);
+  const soundEngine = new SoundEngine();
+
+  let uiController = null;
+  const simulation = new GameSimulation(stateManager, soundEngine, {
+    onToast: (msg, variant) => uiController?.showToast(msg, variant),
+    onMilestone: (milestone) => uiController?.handleMilestone(milestone),
+    onEraUp: (era) => uiController?.handleEraUp(era),
+    onAchievement: (ach) => uiController?.handleAchievement(ach),
+    onJamUpdate: (jam) => uiController?.updateJamBanner(jam),
+    onInspectorPrompt: (pending) => uiController?.updateInspectorPrompt(pending),
+    onChallengeUpdate: (challenge) => uiController?.updateChallengeBanner(challenge)
+  });
+
+  const offlineGains = stateManager.load();
+  simulation.resetForNewRun();
+
+  const renderer = new GameRenderer(canvas, simulation, stateManager);
+  uiController = new UIController(stateManager, simulation, soundEngine);
+
+  if (offlineGains) {
+    uiController.showOfflineModal(offlineGains);
+  }
+
+  // Unified Pointer Controls on Canvas (left click/tap = stamp, right click = reject fraud)
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'mouse' && ev.button === 2) {
+      return;
+    }
+    if (ev.button !== 0 && ev.pointerType === 'mouse') {
+      return;
+    }
+    try {
+      canvas.setPointerCapture(ev.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture errors
+    }
+    uiController.dismissTooltip();
+    const world = renderer.screenToWorld(ev.clientX, ev.clientY);
+    simulation.handlePointerDown(world.x, world.y);
+  });
+
+  canvas.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    const world = renderer.screenToWorld(ev.clientX, ev.clientY);
+    simulation.triggerReject(world.x, world.y);
+  });
+
+  canvas.addEventListener('pointermove', (ev) => {
+    const world = renderer.screenToWorld(ev.clientX, ev.clientY);
+    simulation.handlePointerMove(world.x, world.y);
+  });
+
+  const endPointer = () => simulation.handlePointerUp();
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // Keyboard shortcuts including Space hold-to-charge Seismic, X Reject, A Nova, D Career
+  window.addEventListener('keydown', (ev) => {
+    if (document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT') {
+      return;
+    }
+    if (ev.key === 'Escape') {
+      if (!uiController.el.modalCareer.classList.contains('hidden')) {
+        uiController.closeCareerModal();
+      } else if (!uiController.el.modalPause.classList.contains('hidden')) {
+        uiController.closePauseModal();
+      } else if (!uiController.hasBlockingModalOpen()) {
+        uiController.openPauseModal();
+      }
+      return;
+    }
+    if (uiController.hasBlockingModalOpen()) {
+      return;
+    }
+
+    if (ev.key >= '1' && ev.key <= '8') {
+      const idx = Number(ev.key) - 1;
+      const upg = stateManager.data.runUpgrades[idx];
+      if (upg) {
+        soundEngine.unlock();
+        uiController.tryBuyRunUpgrade(upg.id);
+      }
+    } else if (ev.code === 'Space') {
+      ev.preventDefault();
+      if (!ev.repeat) {
+        simulation.handleSpaceDown();
+      }
+    } else if (ev.key.toLowerCase() === 'x') {
+      simulation.triggerReject();
+    } else if (ev.key.toLowerCase() === 'a') {
+      simulation.triggerTampoNova();
+    } else if (ev.key.toLowerCase() === 'd') {
+      uiController.openCareerModal();
+    } else if (ev.key.toLowerCase() === 'p') {
+      if (simulation.switchPosture()) {
+        uiController.updateHUD();
+      }
+    } else if (ev.key.toLowerCase() === 'r') {
+      if (stateManager.canReform()) {
+        uiController.openDecreeModal();
+      }
+    } else if (ev.key.toLowerCase() === 'c') {
+      uiController.toggleAutoBuy();
+    }
+  });
+
+  window.addEventListener('keyup', (ev) => {
+    if (ev.code === 'Space') {
+      simulation.handleSpaceUp();
+    }
+  });
+
+  window.addEventListener('resize', () => renderer.resize());
+
+  setInterval(() => stateManager.save(), 5000);
+  document.addEventListener('visibilitychange', () => {
+    const hidden = document.visibilityState === 'hidden';
+    soundEngine.setTabHidden(hidden);
+    if (hidden) {
+      stateManager.save();
+    }
+  });
+
+  let lastTime = performance.now();
+  let hudAccumulator = 0;
+
+  function gameLoop(now) {
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    simulation.update(dt);
+    renderer.render();
+
+    const stats = stateManager.computeStats();
+    soundEngine.tickMusic(
+      Math.min(dt, 0.05),
+      stateManager.buffs.combo,
+      stateManager.buffs.feverTimer > 0,
+      stats.autoArmsCount,
+      simulation.paused,
+      stats.era.index
+    );
+
+    hudAccumulator += dt;
+    if (hudAccumulator >= 0.08) {
+      hudAccumulator = 0;
+      uiController.updateHUD();
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+bootstrapGame().catch((err) => {
+  console.error(err);
+});

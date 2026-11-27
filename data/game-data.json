@@ -1,0 +1,504 @@
+{
+  "constants": {
+    "worldPopulation": 8200000000,
+    "reformThresholdEntries": 500,
+    "reformThresholdSeals": 15,
+    "comboDecayBase": 2.6,
+    "feverDurationBase": 14,
+    "novaCooldown": 24
+  },
+  "eras": [
+    {
+      "id": "mairie",
+      "index": 0,
+      "threshold": 0,
+      "name": "Ère I · Mairie",
+      "shortName": "Mairie",
+      "mult": 1,
+      "vehicle": "Navette",
+      "bgTint": "#fbf8f2",
+      "gridColor": "rgba(120, 53, 15, 0.055)",
+      "accentWall": "#78350f",
+      "stampMaterial": "wood"
+    },
+    {
+      "id": "prefecture",
+      "index": 1,
+      "threshold": 2500,
+      "name": "Ère II · Préfecture",
+      "shortName": "Préfecture",
+      "mult": 2,
+      "vehicle": "Bus Urbain",
+      "bgTint": "#ffffff",
+      "gridColor": "rgba(15, 23, 42, 0.05)",
+      "accentWall": "#334155",
+      "stampMaterial": "steel"
+    },
+    {
+      "id": "ministere",
+      "index": 2,
+      "threshold": 50000,
+      "name": "Ère III · Ministère",
+      "shortName": "Ministère",
+      "mult": 5,
+      "vehicle": "Bus Articulé",
+      "bgTint": "#f4f5f8",
+      "gridColor": "rgba(10, 10, 10, 0.055)",
+      "accentWall": "#0a0a0a",
+      "stampMaterial": "hydraulic"
+    },
+    {
+      "id": "continental",
+      "index": 3,
+      "threshold": 5000000,
+      "name": "Ère IV · Conseil Continental",
+      "shortName": "Continental",
+      "mult": 15,
+      "vehicle": "Train Express",
+      "bgTint": "#eef2f7",
+      "gridColor": "rgba(30, 58, 138, 0.065)",
+      "accentWall": "#1e3a8a",
+      "stampMaterial": "prism"
+    },
+    {
+      "id": "planetaire",
+      "index": 4,
+      "threshold": 500000000,
+      "name": "Ère V · Bureau Planétaire",
+      "shortName": "Planétaire",
+      "mult": 50,
+      "vehicle": "Cargo Orbital",
+      "bgTint": "#faf7ee",
+      "gridColor": "rgba(180, 83, 9, 0.075)",
+      "accentWall": "#b45309",
+      "stampMaterial": "imperial"
+    }
+  ],
+  "postures": [
+    {
+      "id": "standard",
+      "name": "Standard",
+      "tag": "Équilibré",
+      "desc": "Aucun malus · gestion polyvalente"
+    },
+    {
+      "id": "turbo",
+      "name": "Turbo",
+      "tag": "Cadence",
+      "desc": "Flux +40 % · Auto +30 % · Tapis +35 % · Combo -20 % durée"
+    },
+    {
+      "id": "audit",
+      "name": "Audit",
+      "tag": "Précision",
+      "desc": "Valeur +45 % · Crit +12 % · Prime fraude ×2 · Auto -25 %"
+    }
+  ],
+  "runUpgrades": [
+    {
+      "id": "publicite",
+      "hotkey": "1",
+      "side": "left",
+      "icon": "megaphone",
+      "name": "Publicité",
+      "shortLabel": "Pub",
+      "shortDesc": "Accélère l'arrivée des citoyens et débloque les convois de transport.",
+      "baseCost": 15,
+      "costGrowth": 1.72,
+      "baseMax": 15
+    },
+    {
+      "id": "taille",
+      "hotkey": "2",
+      "side": "left",
+      "icon": "expand",
+      "name": "Taille du tampon",
+      "shortLabel": "Taille",
+      "shortDesc": "Élargit l'enclume, le tampon physique et son onde de choc.",
+      "baseCost": 28,
+      "costGrowth": 1.85,
+      "baseMax": 12
+    },
+    {
+      "id": "auto",
+      "hotkey": "3",
+      "side": "left",
+      "icon": "zap",
+      "name": "Bras automatique",
+      "shortLabel": "Auto",
+      "shortDesc": "Ajoute jusqu'à 4 bras articulés qui tamponnent sans toucher aux Fraudeurs.",
+      "baseCost": 60,
+      "costGrowth": 1.92,
+      "baseMax": 12
+    },
+    {
+      "id": "encre",
+      "hotkey": "4",
+      "side": "left",
+      "icon": "droplet",
+      "name": "Encre haute pression",
+      "shortLabel": "Encre",
+      "shortDesc": "Augmente le bonus de combo et accélère la charge du Mode Fièvre.",
+      "baseCost": 110,
+      "costGrowth": 1.88,
+      "baseMax": 12
+    },
+    {
+      "id": "tapis",
+      "hotkey": "5",
+      "side": "right",
+      "icon": "chevrons",
+      "name": "Tapis roulant",
+      "shortLabel": "Tapis",
+      "shortDesc": "Accélère les convoyeurs au sol et propulse la foule vers l'enclume.",
+      "baseCost": 160,
+      "costGrowth": 1.88,
+      "baseMax": 12
+    },
+    {
+      "id": "taxe",
+      "hotkey": "6",
+      "side": "right",
+      "icon": "ticket",
+      "name": "Taxe de timbre",
+      "shortLabel": "Taxe",
+      "shortDesc": "Multiplie les Timbres générés par chaque dossier validé.",
+      "baseCost": 220,
+      "costGrowth": 2.05,
+      "baseMax": 15
+    },
+    {
+      "id": "critique",
+      "hotkey": "7",
+      "side": "right",
+      "icon": "star",
+      "name": "Frappe critique",
+      "shortLabel": "Crit",
+      "shortDesc": "Augmente la probabilité et le multiplicateur d'impact rouge critique.",
+      "baseCost": 420,
+      "costGrowth": 2.0,
+      "baseMax": 12
+    },
+    {
+      "id": "vip",
+      "hotkey": "8",
+      "side": "right",
+      "icon": "crown",
+      "name": "Guichet VIP",
+      "shortLabel": "VIP",
+      "shortDesc": "Attire des notables couronnés offrant des pourboires massifs.",
+      "baseCost": 750,
+      "costGrowth": 2.1,
+      "baseMax": 12
+    }
+  ],
+  "decrees": [
+    {
+      "id": "fete_agrandissement",
+      "rarity": "common",
+      "icon": "expand",
+      "name": "Fête d'agrandissement",
+      "description": "Chaque achat de Taille attire +70 % × niv. de citoyens en plus pendant 45 s.",
+      "synergyTag": "Taille → afflux"
+    },
+    {
+      "id": "guilde_mecaniciens",
+      "rarity": "common",
+      "icon": "zap",
+      "name": "Guilde des mécaniciens",
+      "description": "Chaque niveau de Bras auto réduit le prix de Publicité de 8 % × niv. (max 65 %).",
+      "synergyTag": "Auto → publicité"
+    },
+    {
+      "id": "partenariat_navettes",
+      "rarity": "common",
+      "icon": "megaphone",
+      "name": "Partenariat de navettes",
+      "description": "Les véhicules arrivent 2 × niv. niveaux plus tôt et leurs passagers paient +50 % × niv.",
+      "synergyTag": "Publicité → bus"
+    },
+    {
+      "id": "encre_explosive",
+      "rarity": "rare",
+      "icon": "star",
+      "name": "Encre explosive",
+      "description": "Chaque critique déclenche une onde validant jusqu'à 6 × niv. dossiers voisins.",
+      "synergyTag": "Critique → zone"
+    },
+    {
+      "id": "protocole_vip",
+      "rarity": "rare",
+      "icon": "crown",
+      "name": "Protocole VIP",
+      "description": "Tamponner manuellement un VIP prolonge la Fièvre (+2,5 s × niv., max +3,5 s / frappe, plafond 30 s) et ajoute +12 × niv. combo.",
+      "synergyTag": "VIP → fièvre"
+    },
+    {
+      "id": "tapis_glissant",
+      "rarity": "common",
+      "icon": "chevrons",
+      "name": "Encre fraîche",
+      "description": "Les dossiers propulsés ricochent sur (1 + niv. Tapis / 3) × niv. citoyens sur leur trajectoire.",
+      "synergyTag": "Tapis → chaîne"
+    },
+    {
+      "id": "bureaucratie_virale",
+      "rarity": "rare",
+      "icon": "droplet",
+      "name": "Bureaucratie virale",
+      "description": "Un Coursier Doré surgit tous les 60 points de combo (seuil réduit de 10 par niveau supplémentaire).",
+      "synergyTag": "Combo → doré"
+    },
+    {
+      "id": "frappe_sismique",
+      "rarity": "rare",
+      "icon": "stamp",
+      "name": "Marteau-pilon",
+      "description": "La Frappe Sismique charge plus vite et voit sa valeur multipliée à ×(3 + niv.).",
+      "synergyTag": "Charge → critique"
+    },
+    {
+      "id": "heures_sup",
+      "rarity": "common",
+      "icon": "bell",
+      "name": "Heures supplémentaires",
+      "description": "Les événements arrivent +35 % × niv. plus souvent et leurs bonus durent +50 % × niv.",
+      "synergyTag": "Événement → gains"
+    },
+    {
+      "id": "subvention_auto",
+      "rarity": "common",
+      "icon": "ticket",
+      "name": "Subvention mécanique",
+      "description": "Chaque niveau de Taxe accélère la cadence des Bras automatiques de +6 % × niv.",
+      "synergyTag": "Taxe → auto"
+    },
+    {
+      "id": "double_tampon",
+      "rarity": "rare",
+      "icon": "disc",
+      "name": "Double tamponnage",
+      "description": "30 % × niv. de chance d'écho instantané (au-delà de 100 %, double frappe garantie !).",
+      "synergyTag": "Manuel → écho"
+    },
+    {
+      "id": "densite_prime",
+      "rarity": "common",
+      "icon": "users",
+      "name": "Guichet bondé",
+      "description": "Tamponner 10 dossiers ou plus d'un coup multiplie ce gain par ×(1 + niv.).",
+      "synergyTag": "Densité → valeur"
+    },
+    {
+      "id": "chasseur_fraude",
+      "rarity": "rare",
+      "icon": "shield",
+      "name": "Chasseur de fraude",
+      "description": "Refuser un Fraudeur rapporte +100 % × niv. de prime et +1 × niv. Sceau de réforme direct.",
+      "synergyTag": "Fraude → sceaux"
+    },
+    {
+      "id": "urgence_chronometre",
+      "rarity": "common",
+      "icon": "flame",
+      "name": "Dossier prioritaire",
+      "description": "Les dossiers Urgents donnent +15 % × niv. de jauge Fièvre et +1,5 s en frappe manuelle (plafonné).",
+      "synergyTag": "Urgent → fièvre"
+    },
+    {
+      "id": "nova_surcharge",
+      "rarity": "ministerial",
+      "icon": "nova",
+      "name": "Surcharge Tampo-Nova",
+      "description": "Tampo-Nova se recharge 25 % plus vite par niveau et frappe en Critique ×(2 × niv.).",
+      "synergyTag": "Nova → critique"
+    },
+    {
+      "id": "encre_magnetique",
+      "rarity": "rare",
+      "icon": "vortex",
+      "name": "Encre magnétique",
+      "description": "Chaque frappe manuelle attire magnétiquement la foule voisine vers le tampon (+35 % × niv.).",
+      "synergyTag": "Manuel → aimant"
+    },
+    {
+      "id": "fievre_perpetuelle",
+      "rarity": "ministerial",
+      "icon": "flame",
+      "name": "Fièvre perpétuelle",
+      "description": "En Mode Fièvre, le combo ne retombe jamais et gagne +3 × niv. points par seconde.",
+      "synergyTag": "Fièvre → combo"
+    },
+    {
+      "id": "archives_dorees",
+      "rarity": "ministerial",
+      "icon": "seal",
+      "name": "Archives dorées",
+      "description": "Chaque Ère administrative débloquée ajoute +35 % × niv. à la valeur de tous les dossiers.",
+      "synergyTag": "Ère → richesse"
+    }
+  ],
+  "synergies": [
+    {
+      "id": "syn_sismique",
+      "name": "Protocole Sismique",
+      "decrees": ["frappe_sismique", "encre_magnetique"],
+      "desc": "Frappe Sismique attire +50 % plus loin, inflige +30 % et laisse un champ magnétique."
+    },
+    {
+      "id": "syn_fievre",
+      "name": "Empire de la Fièvre",
+      "decrees": ["protocole_vip", "fievre_perpetuelle"],
+      "desc": "En Mode Fièvre, le multiplicateur passe de ×2,5 à ×3,2."
+    },
+    {
+      "id": "syn_brigade",
+      "name": "Brigade Anti-Fraude",
+      "decrees": ["chasseur_fraude", "urgence_chronometre"],
+      "desc": "Refuser un Fraudeur/Faux VIP réduit Tampo-Nova de 4 s et crée un dossier Urgent."
+    },
+    {
+      "id": "syn_logistique",
+      "name": "Logistique Express",
+      "decrees": ["partenariat_navettes", "tapis_glissant"],
+      "desc": "Les passagers de véhicules gagnent +1 ricochet électrique et paient +40 % de plus."
+    },
+    {
+      "id": "syn_echo_explosif",
+      "name": "Onde en Cascade",
+      "decrees": ["double_tampon", "encre_explosive"],
+      "desc": "Les échos de Double tamponnage gagnent +35 % de chance critique et projettent une micro-onde."
+    },
+    {
+      "id": "syn_usine_totale",
+      "name": "Chaîne Mécanisée",
+      "decrees": ["guilde_mecaniciens", "subvention_auto"],
+      "desc": "Les Bras automatiques frappent +20 % plus vite avec +15 % de chance critique."
+    },
+    {
+      "id": "syn_metropole",
+      "name": "Afflux Monumental",
+      "decrees": ["fete_agrandissement", "densite_prime"],
+      "desc": "Guichet bondé s'active dès 7 dossiers (au lieu de 10) et prolonge Fête d'agrandissement (+2 s)."
+    },
+    {
+      "id": "syn_mediatique",
+      "name": "Buzz Planétaire",
+      "decrees": ["bureaucratie_virale", "heures_sup"],
+      "desc": "Tamponner un Coursier Doré offre +2 Sceaux directs et prolonge les événements actifs (+3 s)."
+    },
+    {
+      "id": "syn_suprematie",
+      "name": "Supernova Impériale",
+      "decrees": ["nova_surcharge", "archives_dorees"],
+      "desc": "Tampo-Nova gagne +25 % de valeur par Ère débloquée et libère une pluie d'archives dorées."
+    }
+  ],
+  "doctrines": [
+    {
+      "id": "equilibre",
+      "name": "Cabinet Équilibré",
+      "tag": "Polyvalent",
+      "desc": "Aucun compromis · polyvalence complète."
+    },
+    {
+      "id": "marteau",
+      "name": "Marteau-Pilon",
+      "tag": "Manuel",
+      "desc": "Sismique -35 % charge, rayon ×1,2, manuel +30 % · Auto -20 % cadence."
+    },
+    {
+      "id": "brigade",
+      "name": "Brigade d'Audit",
+      "tag": "Vigilance",
+      "desc": "Bras #1 détecteur doré, Nova sans scandale, fraude ×2,2, +1 Sceau / 2 rejets · Afflux -15 %."
+    },
+    {
+      "id": "usine",
+      "name": "Usine Spécialisée",
+      "tag": "4 Bras",
+      "desc": "Bras spécialisés (Or VIP, Noir Turbo +35 %, Rouge Crit +30 %, Bleu Ricochet +1) · Manuel -15 %."
+    }
+  ],
+  "metaColumns": [
+    {
+      "id": "ouverture",
+      "title": "Ouverture",
+      "upgrades": [
+        { "id": "capital_depart", "icon": "disc", "name": "Capital de départ", "baseCost": 10, "costGrowth": 1.75, "maxLevel": 6 },
+        { "id": "clients_habitues", "icon": "megaphone", "name": "Clients habitués", "baseCost": 15, "costGrowth": 1.95, "maxLevel": 5 },
+        { "id": "tampon_occasion", "icon": "expand", "name": "Tampon d'occasion", "baseCost": 22, "costGrowth": 2.0, "maxLevel": 5 },
+        { "id": "bras_rechange", "icon": "zap", "name": "Bras de rechange", "baseCost": 32, "costGrowth": 2.1, "maxLevel": 5, "requiresColLevels": 2 },
+        { "id": "negociation_taxe", "icon": "ticket", "name": "Négociation fiscale", "baseCost": 18, "costGrowth": 1.75, "maxLevel": 12 }
+      ]
+    },
+    {
+      "id": "frappe",
+      "title": "Frappe",
+      "upgrades": [
+        { "id": "maitrise_poignet", "icon": "stamp", "name": "Maîtrise du poignet", "baseCost": 12, "costGrowth": 1.7, "maxLevel": 12 },
+        { "id": "combo_renforce", "icon": "star", "name": "Combo renforcé", "baseCost": 16, "costGrowth": 1.75, "maxLevel": 8 },
+        { "id": "un_peu_repit", "icon": "pause", "name": "Un peu de répit", "baseCost": 18, "costGrowth": 1.85, "maxLevel": 6 },
+        { "id": "reservoir_fievre", "icon": "flame", "name": "Réservoir de fièvre", "baseCost": 24, "costGrowth": 1.85, "maxLevel": 6 },
+        { "id": "aspiration_gloups", "icon": "vortex", "name": "Vortex administratif", "baseCost": 55, "costGrowth": 2.2, "maxLevel": 4, "requiresColLevels": 2 }
+      ]
+    },
+    {
+      "id": "envergure",
+      "title": "Envergure",
+      "upgrades": [
+        { "id": "entree_groupe", "icon": "users", "name": "Entrée en groupe", "baseCost": 28, "costGrowth": 2.35, "maxLevel": 7 },
+        { "id": "lignes_bus", "icon": "bus", "name": "Lignes de navettes", "baseCost": 22, "costGrowth": 1.8, "maxLevel": 6 },
+        { "id": "invitations_vip", "icon": "crown", "name": "Invitations VIP", "baseCost": 30, "costGrowth": 1.9, "maxLevel": 6 },
+        { "id": "permis_agrandissement", "icon": "maximize", "name": "Permis d'agrandissement", "baseCost": 45, "costGrowth": 2.25, "maxLevel": 5 },
+        { "id": "projet_planetaire", "icon": "globe", "name": "Décret planétaire", "baseCost": 160, "costGrowth": 3.0, "maxLevel": 4, "requiresColLevels": 3 }
+      ]
+    },
+    {
+      "id": "ministere",
+      "title": "Ministère",
+      "upgrades": [
+        { "id": "validation_lot", "icon": "chevrons", "name": "Validation en lot", "baseCost": 18, "costGrowth": 1.0, "maxLevel": 1 },
+        { "id": "secretariat_auto", "icon": "check", "name": "Secrétariat auto", "baseCost": 75, "costGrowth": 1.0, "maxLevel": 1 },
+        { "id": "redevances_brevet", "icon": "seal", "name": "Redevances d'État", "baseCost": 30, "costGrowth": 1.95, "maxLevel": 8 },
+        { "id": "livraison_lourde", "icon": "truck", "name": "Convoi blindé", "baseCost": 48, "costGrowth": 2.1, "maxLevel": 5 },
+        { "id": "relance_decret", "icon": "refresh", "name": "Relance de décret", "baseCost": 40, "costGrowth": 2.4, "maxLevel": 3, "requiresColLevels": 2 }
+      ]
+    }
+  ],
+  "milestones": [
+    { "id": "stagiaire", "threshold": 100, "title": "Stagiaire de Guichet", "bonusSeals": 2, "rewardText": "+2 Sceaux" },
+    { "id": "titulaire", "threshold": 2500, "title": "Guichetier Titulaire", "bonusSeals": 8, "rewardText": "+8 Sceaux" },
+    { "id": "chef_bureau", "threshold": 50000, "title": "Chef de Bureau", "bonusSeals": 20, "rewardText": "+20 Sceaux" },
+    { "id": "sous_directeur", "threshold": 1000000, "title": "Sous-Directeur Central", "bonusSeals": 55, "rewardText": "+55 Sceaux" },
+    { "id": "inspecteur_general", "threshold": 25000000, "title": "Inspecteur Général", "bonusSeals": 150, "rewardText": "+150 Sceaux" },
+    { "id": "ministre", "threshold": 500000000, "title": "Ministre du Tampon", "bonusSeals": 450, "rewardText": "+450 Sceaux" },
+    { "id": "chancelier", "threshold": 2000000000, "title": "Chancelier Mondial", "bonusSeals": 1200, "rewardText": "+1 200 Sceaux" },
+    { "id": "humanite", "threshold": 8200000000, "title": "100 % de l'Humanité Validée", "bonusSeals": 5000, "rewardText": "Victoire · Mode Infini" }
+  ],
+  "achievements": [
+    { "id": "first_stamp", "icon": "stamp", "name": "Premier Cachet", "desc": "Valider au moins 1 dossier", "metric": "totalStamps", "target": 1, "bonusSeals": 1 },
+    { "id": "big_slam", "icon": "expand", "name": "Coup de Poing", "desc": "Tamponner 25 dossiers en 1 frappe", "metric": "maxSingleHit", "target": 25, "bonusSeals": 2 },
+    { "id": "mega_slam", "icon": "nova", "name": "Pression Maximale", "desc": "Tamponner 50 dossiers en 1 frappe", "metric": "maxSingleHit", "target": 50, "bonusSeals": 6 },
+    { "id": "seismic_pro", "icon": "zap", "name": "Secousse Officielle", "desc": "Déclencher 10 Frappes Sismiques", "metric": "seismicStamps", "target": 10, "bonusSeals": 4 },
+    { "id": "fraud_buster", "icon": "shield", "name": "Œil de Lynx", "desc": "Refuser 5 Fraudeurs au guichet", "metric": "fraudstersCaught", "target": 5, "bonusSeals": 3 },
+    { "id": "fraud_master", "icon": "shield", "name": "Zéro Fraude", "desc": "Refuser 25 Fraudeurs au guichet", "metric": "fraudstersCaught", "target": 25, "bonusSeals": 12 },
+    { "id": "urgent_ace", "icon": "flame", "name": "Service Express", "desc": "Valider 15 dossiers Urgents à temps", "metric": "urgentCaught", "target": 15, "bonusSeals": 4 },
+    { "id": "combo_100", "icon": "star", "name": "Cadence Infernale", "desc": "Atteindre un combo TAMPON ×100", "metric": "bestCombo", "target": 100, "bonusSeals": 2 },
+    { "id": "combo_350", "icon": "star", "name": "Machine Humaine", "desc": "Atteindre un combo TAMPON ×350", "metric": "bestCombo", "target": 350, "bonusSeals": 8 },
+    { "id": "combo_750", "icon": "crown", "name": "Délire Cosmique", "desc": "Atteindre un combo TAMPON ×750", "metric": "bestCombo", "target": 750, "bonusSeals": 20 },
+    { "id": "fever_5", "icon": "flame", "name": "Fièvre Administrative", "desc": "Déclencher 5 Modes Fièvre", "metric": "feversTriggered", "target": 5, "bonusSeals": 6 },
+    { "id": "jam_breaker", "icon": "ticket", "name": "Anti-Bourrage", "desc": "Pulvériser 3 piles Cerfa-9999", "metric": "jamsBroken", "target": 3, "bonusSeals": 6 },
+    { "id": "nova_5", "icon": "nova", "name": "Onde de Choc", "desc": "Activer 5 fois Tampo-Nova", "metric": "novasUsed", "target": 5, "bonusSeals": 8 },
+    { "id": "first_reform", "icon": "refresh", "name": "Réformateur", "desc": "Accomplir votre 1re Réforme", "metric": "reforms", "target": 1, "bonusSeals": 3 },
+    { "id": "decree_collector", "icon": "seal", "name": "Code Administratif", "desc": "Signer 6 décrets différents", "metric": "uniqueDecrees", "target": 6, "bonusSeals": 15 },
+    { "id": "era_planet", "icon": "globe", "name": "Bureau Planétaire", "desc": "Atteindre l'Ère V Planétaire", "metric": "currentEraIndex", "target": 4, "bonusSeals": 60 }
+  ],
+  "randomEvents": {
+    "golden_courier": { "name": "Coursier Doré", "description": "Gains ×3 pendant 12 s + jackpot." },
+    "rush_hour": { "name": "Heure de pointe", "description": "Afflux +300 % pendant 18 s." },
+    "paper_jam": { "name": "Bourrage Cerfa-9999", "description": "Pile géante à pulvériser en plein centre." },
+    "inspector": { "name": "Inspecteur Ministériel", "description": "Audit surprise : défi ou pot-de-vin." },
+    "strike": { "name": "Manifestation éclair", "description": "Valeur ×2,2 pendant 15 s." }
+  }
+}

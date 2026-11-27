@@ -1,0 +1,1157 @@
+import { formatNumber } from './format.js';
+
+const STORAGE_KEY = 'tampon_total_save_v1';
+const GROUP_STEPS = [1, 3, 10, 35, 120, 450, 1800, 7500];
+const PLANETARY_MULT = [1, 2, 5, 15, 50];
+const VALID_POSTURES = ['standard', 'turbo', 'audit'];
+const VALID_DOCTRINES = ['equilibre', 'marteau', 'brigade', 'usine'];
+
+const DAILY_METRICS = [
+  'frauds',
+  'seismic',
+  'bestCombo',
+  'urgent',
+  'vip',
+  'novas',
+  'jams',
+  'perfects',
+  'reforms',
+  'totalStamps'
+];
+
+const DAILY_POOL = [
+  { id: 'daily_fraud', title: (t) => `Refuser ${t} Fraudeurs ou Faux VIP`, metric: 'frauds', baseTarget: 5, stepPerEra: 2, reward: 15 },
+  { id: 'daily_seismic', title: (t) => `Réussir ${t} Frappes Sismiques`, metric: 'seismic', baseTarget: 6, stepPerEra: 2, reward: 15 },
+  { id: 'daily_combo', title: (t) => `Atteindre un combo TAMPON ×${t}`, metric: 'bestCombo', baseTarget: 180, stepPerEra: 70, reward: 16 },
+  { id: 'daily_urgent', title: (t) => `Valider ${t} plis Chrono-Urgents`, metric: 'urgent', baseTarget: 4, stepPerEra: 2, reward: 16 },
+  { id: 'daily_vip', title: (t) => `Tamponner ${t} VIP ou Coursiers Dorés`, metric: 'vip', baseTarget: 5, stepPerEra: 2, reward: 18 },
+  { id: 'daily_novas', title: (t) => `Déclencher ${t} Supernovas Administratives`, metric: 'novas', baseTarget: 2, stepPerEra: 1, reward: 18 },
+  { id: 'daily_jams', title: (t) => `Débloquer ${t} Bourrages papier`, metric: 'jams', baseTarget: 1, stepPerEra: 1, reward: 20 },
+  { id: 'daily_perfects', title: (t) => `Réussir ${t} Frappes Parfaites ×2`, metric: 'perfects', baseTarget: 3, stepPerEra: 2, reward: 18 },
+  { id: 'daily_reforms', title: (t) => `Signer ${t} Réforme${t > 1 ? 's' : ''} du Ministère`, metric: 'reforms', baseTarget: 1, stepPerEra: 0, reward: 22 },
+  { id: 'daily_stamps', title: (t) => `Effectuer ${t} coups de tampon manuels`, metric: 'totalStamps', baseTarget: 65, stepPerEra: 35, reward: 15 }
+];
+
+/**
+ * Manages persisted progression, 9 Cross-Decree Synergies, 4 Doctrines, Major Decree, Daily Challenges, and Planetary Ascension.
+ */
+export class GameStateManager {
+  constructor(gameData) {
+    this.data = gameData;
+    this.upgradeMap = new Map(gameData.runUpgrades.map((u) => [u.id, u]));
+    this.decreeMap = new Map(gameData.decrees.map((d) => [d.id, d]));
+    this.synergyMap = new Map((gameData.synergies || []).map((s) => [s.id, s]));
+    this.doctrineMap = new Map((gameData.doctrines || []).map((d) => [d.id, d]));
+    this.postureMap = new Map((gameData.postures || []).map((p) => [p.id, p]));
+    this.metaMap = new Map();
+    this.metaColMap = new Map();
+    for (const col of gameData.metaColumns) {
+      for (const meta of col.upgrades) {
+        this.metaMap.set(meta.id, meta);
+        this.metaColMap.set(meta.id, col);
+      }
+    }
+
+    this.state = this.createDefaultState();
+    this.buffs = this.createDefaultBuffs();
+    this.listeners = new Set();
+  }
+
+  getTodayKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  createDefaultDailyProgress(date = this.getTodayKey()) {
+    const progress = { date };
+    for (const metric of DAILY_METRICS) {
+      progress[metric] = 0;
+    }
+    return progress;
+  }
+
+  createDefaultState() {
+    const runUpgrades = {};
+    for (const upg of this.data.runUpgrades) {
+      runUpgrades[upg.id] = 0;
+    }
+    const metaUpgrades = {};
+    for (const col of this.data.metaColumns) {
+      for (const meta of col.upgrades) {
+        metaUpgrades[meta.id] = 0;
+      }
+    }
+
+    return {
+      version: 8,
+      currency: 0,
+      runCurrencyEarned: 0,
+      runEntries: 0,
+      lifetimeEntries: 0,
+      seals: 0,
+      reforms: 0,
+      bestCombo: 0,
+      currentEraIndex: 0,
+      buyMode: '1',
+      posture: 'standard',
+      doctrine: 'equilibre',
+      ascensionLevel: 0,
+      dailyClaimedDate: '',
+      dailyProgress: this.createDefaultDailyProgress(),
+      onboardingStep: 0,
+      seenImpostorIntro: false,
+      seenBossIntro: false,
+      runUpgrades,
+      metaUpgrades,
+      signedDecrees: {},
+      priorityDecreeId: null,
+      pendingDecreeIds: [],
+      pendingRerollsLeft: null,
+      runStartedAt: Date.now(),
+      runHistory: [],
+      incomeBySource: { manual: 0, auto: 0, events: 0, fraud: 0 },
+      reachedMilestones: [],
+      unlockedAchievements: [],
+      unreadAchievements: 0,
+      victoryDismissed: false,
+      statsTracker: {
+        totalStamps: 0,
+        seismicStamps: 0,
+        fraudstersCaught: 0,
+        urgentCaught: 0,
+        jamsBroken: 0,
+        feversTriggered: 0,
+        novasUsed: 0,
+        expressConvoysSealed: 0,
+        maxSingleHit: 0,
+        playTimeSec: 0
+      },
+      settings: {
+        sfxVolume: 0.75,
+        musicVolume: 0.45,
+        reducedMotion: false,
+        autoBuyEnabled: false
+      },
+      lastSavedAt: Date.now()
+    };
+  }
+
+  createDefaultBuffs() {
+    return {
+      combo: 0,
+      comboDecayTimer: 0,
+      feverGauge: 0,
+      feverTimer: 0,
+      rushHourTimer: 0,
+      goldenInkTimer: 0,
+      inspectorBuffTimer: 0,
+      enlargementPartyTimer: 0,
+      strikeTimer: 0,
+      vortexTimer: 0,
+      manualOverdriveTimer: 0,
+      supremeDecreeTimer: 0,
+      auditStreak: 0,
+      rejectSealCounter: 0,
+      manualRapidStamps: 0,
+      manualRapidWindow: 0,
+      heavyConvoyTimer: 90,
+      novaCooldownLeft: 0,
+      postureCooldownLeft: 0,
+      lastGoldenComboStep: 0
+    };
+  }
+
+  onChange(callback) {
+    this.listeners.add(callback);
+    return () => this.listeners.delete(callback);
+  }
+
+  emitChange() {
+    for (const cb of this.listeners) {
+      cb(this);
+    }
+  }
+
+  getRawDecreeLevel(id) {
+    return this.state.signedDecrees[id] || 0;
+  }
+
+  getDecreeLevel(id) {
+    const raw = this.getRawDecreeLevel(id);
+    if (raw <= 0) return 0;
+    return this.state.priorityDecreeId === id ? raw * 2 : raw;
+  }
+
+  setPriorityDecree(id) {
+    if (!id || !this.decreeMap.has(id) || this.getRawDecreeLevel(id) <= 0) return false;
+    if (this.state.priorityDecreeId === id) return false;
+    this.state.priorityDecreeId = id;
+    this.save();
+    this.emitChange();
+    return true;
+  }
+
+  getMetaLevel(id) {
+    return this.state.metaUpgrades[id] || 0;
+  }
+
+  getRunLevel(id) {
+    return this.state.runUpgrades[id] || 0;
+  }
+
+  hasSynergy(id) {
+    const syn = this.synergyMap.get(id);
+    if (!syn) return false;
+    return syn.decrees.every((decId) => this.getDecreeLevel(decId) > 0);
+  }
+
+  getActiveSynergies() {
+    return (this.data.synergies || []).filter((syn) =>
+      syn.decrees.every((decId) => this.getDecreeLevel(decId) > 0)
+    );
+  }
+
+  getMatchingSynergyForDecree(decreeId) {
+    for (const syn of this.data.synergies || []) {
+      if (!syn.decrees.includes(decreeId)) continue;
+      const otherOwned = syn.decrees.some((id) => id !== decreeId && this.getDecreeLevel(id) > 0);
+      if (otherOwned) return syn;
+    }
+    return null;
+  }
+
+  getPotentialSynergyForDecree(decreeId) {
+    if (this.getMatchingSynergyForDecree(decreeId)) return null;
+    for (const syn of this.data.synergies || []) {
+      if (!syn.decrees.includes(decreeId)) continue;
+      const partnerId = syn.decrees.find((id) => id !== decreeId);
+      const partner = partnerId ? this.decreeMap.get(partnerId) : null;
+      if (partner) return { synergy: syn, partner };
+    }
+    return null;
+  }
+
+  getCurrentEra() {
+    return this.data.eras[this.state.currentEraIndex] || this.data.eras[0];
+  }
+
+  getNextEra() {
+    return this.data.eras[this.state.currentEraIndex + 1] || null;
+  }
+
+  getCurrentPosture() {
+    return this.postureMap.get(this.state.posture) || this.data.postures[0];
+  }
+
+  getCurrentDoctrine() {
+    return this.doctrineMap.get(this.state.doctrine) || (this.data.doctrines || [])[0];
+  }
+
+  setPosture(id) {
+    if (!VALID_POSTURES.includes(id) || this.state.posture === id) return false;
+    this.state.posture = id;
+    this.buffs.postureCooldownLeft = 4;
+    this.save();
+    this.emitChange();
+    return true;
+  }
+
+  setDoctrine(id) {
+    if (!VALID_DOCTRINES.includes(id) || this.state.doctrine === id) return false;
+    this.state.doctrine = id;
+    this.save();
+    this.emitChange();
+    return true;
+  }
+
+  getDailyChallenge() {
+    const today = this.getTodayKey();
+    if (!this.state.dailyProgress || this.state.dailyProgress.date !== today) {
+      this.state.dailyProgress = this.createDefaultDailyProgress(today);
+    }
+    let hash = 0;
+    for (let i = 0; i < today.length; i += 1) {
+      hash = (hash + today.charCodeAt(i) * (i + 1)) % 997;
+    }
+    const base = DAILY_POOL[hash % DAILY_POOL.length];
+    const eraIdx = this.state.currentEraIndex || 0;
+    const target = base.baseTarget + eraIdx * base.stepPerEra;
+    const reward = base.reward + eraIdx * 5;
+    const progress = Math.min(target, this.state.dailyProgress[base.metric] || 0);
+    return {
+      id: base.id,
+      title: base.title(target),
+      metric: base.metric,
+      target,
+      reward,
+      progress,
+      claimed: this.state.dailyClaimedDate === today
+    };
+  }
+
+  recordDailyEvent(metric, value = 1) {
+    if (!DAILY_METRICS.includes(metric)) return { completed: false, challenge: this.getDailyChallenge() };
+    const today = this.getTodayKey();
+    if (!this.state.dailyProgress || this.state.dailyProgress.date !== today) {
+      this.state.dailyProgress = this.createDefaultDailyProgress(today);
+    }
+    if (metric === 'bestCombo') {
+      this.state.dailyProgress.bestCombo = Math.max(this.state.dailyProgress.bestCombo || 0, value);
+    } else {
+      this.state.dailyProgress[metric] = (this.state.dailyProgress[metric] || 0) + value;
+    }
+    const ch = this.getDailyChallenge();
+    if (!ch.claimed && ch.metric === metric && ch.progress >= ch.target) {
+      this.state.dailyClaimedDate = today;
+      this.state.seals += ch.reward;
+      this.save();
+      return { completed: true, challenge: { ...ch, claimed: true } };
+    }
+    return { completed: false, challenge: ch };
+  }
+
+  performAscension() {
+    const nextTier = (this.state.ascensionLevel || 0) + 1;
+    const bonusSeals = 250 * nextTier;
+    this.state.ascensionLevel = nextTier;
+    this.state.seals += bonusSeals;
+    this.state.reforms = 0;
+    this.state.lifetimeEntries = 0;
+    this.state.currentEraIndex = 0;
+    this.state.bestCombo = 0;
+    this.state.reachedMilestones = [];
+    this.state.victoryDismissed = false;
+    this.state.signedDecrees = {};
+    this.state.priorityDecreeId = null;
+    this.state.runHistory = [];
+    this.startNextRun();
+    return { tier: nextTier, bonusSeals };
+  }
+
+  getEffectiveCombo(combo) {
+    if (combo <= 120) return combo;
+    return 120 + Math.log2(1 + (combo - 120) / 35) * 65;
+  }
+
+  getComboTier(combo) {
+    if (combo >= 600) return 'COSMIQUE';
+    if (combo >= 300) return 'PLATINE';
+    if (combo >= 100) return 'OR';
+    return null;
+  }
+
+  computeStats() {
+    const r = this.state.runUpgrades;
+    const m = this.state.metaUpgrades;
+    const b = this.buffs;
+    const era = this.getCurrentEra();
+    const posture = this.state.posture || 'standard';
+    const doctrine = this.state.doctrine || 'equilibre';
+
+    const ascensionMult = 2 ** (this.state.ascensionLevel || 0);
+    const groupIdx = Math.min(GROUP_STEPS.length - 1, m.entree_groupe || 0);
+    const planIdx = Math.min(PLANETARY_MULT.length - 1, m.projet_planetaire || 0);
+    const peoplePerEntity = GROUP_STEPS[groupIdx] * PLANETARY_MULT[planIdx] * ascensionMult;
+
+    const stampRadius = 62 + (r.taille || 0) * 10.5;
+
+    const effectiveCombo = this.getEffectiveCombo(b.combo);
+    const comboBonusPerPoint = (0.003 + (r.encre || 0) * 0.001) * (1 + (m.combo_renforce || 0) * 0.18);
+    const comboMult = 1 + effectiveCombo * comboBonusPerPoint;
+
+    const feverMult = b.feverTimer > 0 ? (this.hasSynergy('syn_fievre') ? 3.2 : 2.5) : 1;
+    const goldenMult = b.goldenInkTimer > 0 ? 3.0 : 1;
+    const inspectorMult = b.inspectorBuffTimer > 0 ? 4.0 : 1;
+    const strikeMult = b.strikeTimer > 0 ? 2.2 : 1;
+    const supremeMult = b.supremeDecreeTimer > 0 ? 6.0 : 1;
+
+    const taxMult = 1.22 ** (r.taxe || 0);
+    const metaTaxMult = 1.32 ** (m.negociation_taxe || 0);
+    const planetaryMult = 1 + (m.projet_planetaire || 0) * 1.5;
+    const reformBonusMult = 1 + this.state.reforms * 0.35;
+    const achievementMult = 1 + this.state.unlockedAchievements.length * 0.05;
+    const archivesMult = 1 + era.index * 0.35 * this.getDecreeLevel('archives_dorees');
+    const eraMult = era.mult * archivesMult;
+    const postureValueMult = posture === 'audit' ? 1.45 : 1;
+
+    const baseEntityValue =
+      1 *
+      taxMult *
+      metaTaxMult *
+      planetaryMult *
+      reformBonusMult *
+      achievementMult *
+      eraMult *
+      postureValueMult *
+      comboMult *
+      feverMult *
+      goldenMult *
+      inspectorMult *
+      strikeMult *
+      supremeMult *
+      ascensionMult;
+
+    const doctrineManualMult = doctrine === 'marteau' ? 1.3 : doctrine === 'usine' ? 0.85 : 1;
+    const doctrineAutoRate = doctrine === 'marteau' ? 0.8 : doctrine === 'usine' ? 1.15 : 1;
+    const doctrineSpawnMult = doctrine === 'brigade' ? 0.85 : 1;
+    const doctrineFraudMult = doctrine === 'brigade' ? 2.2 : 1;
+    const doctrineSeismicChargeMult = doctrine === 'marteau' ? 0.65 : 1;
+    const seismicRadiusMult = doctrine === 'marteau' ? 1.2 : 1;
+
+    const manualOverdriveMult = b.manualOverdriveTimer > 0 ? 2.0 : 1;
+    const vigilanceMult = 1 + b.auditStreak * 0.25;
+    const manualBaseMult = (1 + (m.maitrise_poignet || 0) * 0.8 + (r.auto || 0) * 0.25) * doctrineManualMult;
+    const manualMult = manualBaseMult * manualOverdriveMult * vigilanceMult;
+
+    const effectivePubForBus = (r.publicite || 0) + this.getDecreeLevel('partenariat_navettes') * 2;
+    const busTier = effectivePubForBus >= 12 ? 3 : effectivePubForBus >= 7 ? 2 : effectivePubForBus >= 3 ? 1 : 0;
+    const busMult = (1 + 0.5 * this.getDecreeLevel('partenariat_navettes')) * (this.hasSynergy('syn_logistique') ? 1.4 : 1);
+
+    const hasUsineSynergy = this.hasSynergy('syn_usine_totale');
+    const autoArmsCount = r.auto > 0 ? Math.min(4, 1 + Math.floor((r.auto - 1) / 3)) : 0;
+    const autoTaxBoost = 1 + this.getDecreeLevel('subvention_auto') * (r.taxe || 0) * 0.06;
+    const postureAutoRate = posture === 'turbo' ? 1.3 : posture === 'audit' ? 0.75 : 1;
+    const overdriveAutoRate = b.manualOverdriveTimer > 0 ? 1.25 : 1;
+    const synergyAutoRate = hasUsineSynergy ? 1.2 : 1;
+    const autoInterval =
+      r.auto > 0
+        ? Math.max(
+            0.12,
+            1.5 /
+              ((1 + r.auto * 0.25) *
+                autoTaxBoost *
+                postureAutoRate *
+                overdriveAutoRate *
+                doctrineAutoRate *
+                synergyAutoRate *
+                (b.feverTimer > 0 ? 1.75 : 1))
+          )
+        : Infinity;
+    const autoCritBonus = hasUsineSynergy ? 0.15 : 0;
+
+    const spawnMult =
+      (b.rushHourTimer > 0 ? 3.0 : 1) *
+      (b.enlargementPartyTimer > 0 ? 1 + 0.7 * this.getDecreeLevel('fete_agrandissement') : 1) *
+      (b.feverTimer > 0 ? 1.7 : 1) *
+      (posture === 'turbo' ? 1.4 : 1) *
+      doctrineSpawnMult;
+
+    const spawnRatePerSec = (1.6 + (r.publicite || 0) * 1.15) * spawnMult;
+    const walkSpeed =
+      (62 + (r.tapis || 0) * 18) * (posture === 'turbo' ? 1.35 : 1) +
+      (b.feverTimer > 0 ? 45 : 0) +
+      (b.rushHourTimer > 0 ? 32 : 0);
+
+    const critChance = Math.min(0.75, 0.05 + (r.critique || 0) * 0.04 + (posture === 'audit' ? 0.12 : 0));
+    const critMult = 2.2 + (r.critique || 0) * 0.35;
+
+    const vipChance =
+      (r.vip || 0) === 0
+        ? 0
+        : Math.min(0.22, 0.03 + (r.vip || 0) * 0.014 + (m.invitations_vip || 0) * 0.01);
+    const vipMult = (6 + (r.vip || 0) * 2) * (1.5 ** (m.invitations_vip || 0));
+
+    const comboDecayDuration =
+      (this.data.constants.comboDecayBase + (r.encre || 0) * 0.25 + (m.un_peu_repit || 0) * 0.8) *
+      (posture === 'turbo' ? 0.8 : 1);
+
+    const feverChargeGain = (4.2 + (r.encre || 0) * 0.9) * (1 + (m.reservoir_fievre || 0) * 0.3);
+    const feverDuration = this.data.constants.feverDurationBase + (m.reservoir_fievre || 0) * 3;
+    const feverMaxCap = Math.min(30, feverDuration + 10);
+
+    const busInterval = Math.max(5.5, (20 - Math.min(10, (r.publicite || 0) * 0.55)) * (0.8 ** (m.lignes_bus || 0)));
+    const busPassengers = Math.round((12 + (r.publicite || 0) * 2.5) * (1 + (m.lignes_bus || 0) * 0.75));
+
+    const heuresLvl = this.getDecreeLevel('heures_sup');
+    const eventDurationMult = 1 + heuresLvl * 0.5;
+    const eventFrequencyMult = 1 + heuresLvl * 0.35;
+
+    const sealsMult = 1 + (m.redevances_brevet || 0) * 0.4;
+    const seismicLvl = this.getDecreeLevel('frappe_sismique');
+    const seismicChargeTime = Math.max(0.15, 0.44 * (0.78 ** seismicLvl) * doctrineSeismicChargeMult);
+    const seismicValueMult = seismicLvl > 0 ? 3 + seismicLvl : 2.2;
+
+    const novaMaxCooldown = Math.max(
+      6,
+      this.data.constants.novaCooldown * (0.75 ** this.getDecreeLevel('nova_surcharge'))
+    );
+    const convoyValueMult = 1 + (m.livraison_lourde || 0);
+    const fraudBountyMult = (posture === 'audit' ? 2 : 1) * (1 + b.auditStreak * 0.2) * doctrineFraudMult;
+    const maxRerolls = m.relance_decret || 0;
+
+    return {
+      era,
+      eraMult,
+      ascensionMult,
+      supremeMult,
+      postureValueMult,
+      peoplePerEntity,
+      stampRadius,
+      seismicRadiusMult,
+      comboMult,
+      taxMult,
+      metaTaxMult,
+      planetaryMult,
+      reformBonusMult,
+      achievementMult,
+      archivesMult,
+      feverMult,
+      feverMaxCap,
+      goldenMult,
+      inspectorMult,
+      strikeMult,
+      baseEntityValue,
+      manualBaseMult,
+      manualMult,
+      manualOverdriveMult,
+      vigilanceMult,
+      busTier,
+      busMult,
+      autoArmsCount,
+      autoInterval,
+      autoCritBonus,
+      spawnRatePerSec,
+      walkSpeed,
+      critChance,
+      critMult,
+      vipChance,
+      vipMult,
+      comboDecayDuration,
+      feverChargeGain,
+      feverDuration,
+      busInterval,
+      busPassengers,
+      eventDurationMult,
+      eventFrequencyMult,
+      sealsMult,
+      seismicChargeTime,
+      seismicValueMult,
+      novaMaxCooldown,
+      convoyValueMult,
+      fraudBountyMult,
+      maxRerolls
+    };
+  }
+
+  getMultiplierBreakdown() {
+    const s = this.computeStats();
+    const items = [
+      { label: `Ère (${s.era.shortName})`, value: s.eraMult },
+      { label: 'Taxe de timbre', value: s.taxMult },
+      { label: 'Négociation fiscale', value: s.metaTaxMult },
+      { label: 'Décret planétaire', value: s.planetaryMult },
+      { label: 'Bonus Réformes', value: s.reformBonusMult },
+      { label: `Succès (${this.state.unlockedAchievements.length})`, value: s.achievementMult },
+      { label: 'Combo actuel', value: s.comboMult },
+      {
+        label: 'Bonus actifs (Fièvre/Évén.)',
+        value: s.feverMult * s.goldenMult * s.inspectorMult * s.strikeMult * s.supremeMult
+      },
+      { label: 'Frappe manuelle (Poignet + Auto)', value: s.manualBaseMult }
+    ];
+    if (s.ascensionMult > 1) {
+      items.push({ label: `Ascension Planétaire (×${this.state.ascensionLevel})`, value: s.ascensionMult });
+    }
+    if (s.manualOverdriveMult > 1) {
+      items.push({ label: "Cadence d'Or (Parfait)", value: s.manualOverdriveMult });
+    }
+    if (s.vigilanceMult > 1) {
+      items.push({ label: `Vigilance anti-fraude (×${this.buffs.auditStreak})`, value: s.vigilanceMult });
+    }
+    if (s.postureValueMult !== 1) {
+      items.push({ label: 'Posture (Audit)', value: s.postureValueMult });
+    }
+    return items;
+  }
+
+  getUpgradeMaxLevel(id) {
+    const upg = this.upgradeMap.get(id);
+    if (!upg) return 0;
+    return upg.baseMax + this.getMetaLevel('permis_agrandissement') * 4;
+  }
+
+  getRunUpgradeCostAt(id, level) {
+    const upg = this.upgradeMap.get(id);
+    if (!upg) return Infinity;
+    let cost = upg.baseCost * (upg.costGrowth ** level);
+    if (id === 'publicite' && this.getDecreeLevel('guilde_mecaniciens') > 0) {
+      const discount = Math.min(0.65, this.getRunLevel('auto') * 0.08 * this.getDecreeLevel('guilde_mecaniciens'));
+      cost *= 1 - discount;
+    }
+    return Math.ceil(cost);
+  }
+
+  getRunUpgradeCost(id) {
+    return this.getRunUpgradeCostAt(id, this.getRunLevel(id));
+  }
+
+  getRunUpgradeBulk(id, mode = this.state.buyMode) {
+    const cur = this.getRunLevel(id);
+    const max = this.getUpgradeMaxLevel(id);
+    if (cur >= max) {
+      return { count: 0, totalCost: 0, maxed: true, canAfford: false };
+    }
+
+    const limit = mode === 'max' ? max - cur : mode === '10' ? Math.min(10, max - cur) : 1;
+    let totalCost = 0;
+    let count = 0;
+
+    if (mode === 'max') {
+      while (count < limit) {
+        const nextCost = this.getRunUpgradeCostAt(id, cur + count);
+        if (totalCost + nextCost > this.state.currency) break;
+        totalCost += nextCost;
+        count += 1;
+      }
+      if (count === 0) {
+        totalCost = this.getRunUpgradeCostAt(id, cur);
+        return { count: 1, totalCost, maxed: false, canAfford: false };
+      }
+      return { count, totalCost, maxed: false, canAfford: true };
+    }
+
+    for (let i = 0; i < limit; i += 1) {
+      totalCost += this.getRunUpgradeCostAt(id, cur + i);
+      count += 1;
+    }
+    return {
+      count,
+      totalCost,
+      maxed: false,
+      canAfford: this.state.currency >= totalCost
+    };
+  }
+
+  buyRunUpgrade(id, mode = this.state.buyMode) {
+    const bulk = this.getRunUpgradeBulk(id, mode);
+    if (bulk.maxed || !bulk.canAfford || bulk.count <= 0) {
+      return false;
+    }
+    this.state.currency -= bulk.totalCost;
+    this.state.runUpgrades[id] += bulk.count;
+
+    if (id === 'taille' && this.getDecreeLevel('fete_agrandissement') > 0) {
+      const dur = 45 * (1 + this.getDecreeLevel('heures_sup') * 0.5);
+      this.buffs.enlargementPartyTimer = Math.max(this.buffs.enlargementPartyTimer, dur);
+    }
+
+    if (this.state.onboardingStep === 1) {
+      this.state.onboardingStep = 2;
+    }
+
+    this.emitChange();
+    return true;
+  }
+
+  getColumnInvestedLevels(colId, excludeId = null) {
+    const col = this.data.metaColumns.find((c) => c.id === colId);
+    if (!col) return 0;
+    let total = 0;
+    for (const meta of col.upgrades) {
+      if (meta.id !== excludeId) {
+        total += this.getMetaLevel(meta.id);
+      }
+    }
+    return total;
+  }
+
+  isMetaUnlocked(id) {
+    const meta = this.metaMap.get(id);
+    if (!meta) return false;
+    if (!meta.requiresColLevels) return true;
+    const col = this.metaColMap.get(id);
+    if (!col) return true;
+    return this.getColumnInvestedLevels(col.id, id) >= meta.requiresColLevels;
+  }
+
+  getMetaUpgradeCost(id) {
+    const meta = this.metaMap.get(id);
+    if (!meta) return Infinity;
+    return Math.ceil(meta.baseCost * (meta.costGrowth ** this.getMetaLevel(id)));
+  }
+
+  canBuyMetaUpgrade(id) {
+    const meta = this.metaMap.get(id);
+    if (!meta) return false;
+    if (!this.isMetaUnlocked(id)) return false;
+    if (this.getMetaLevel(id) >= meta.maxLevel) return false;
+    return this.state.seals >= this.getMetaUpgradeCost(id);
+  }
+
+  buyMetaUpgrade(id) {
+    if (!this.canBuyMetaUpgrade(id)) return false;
+    const cost = this.getMetaUpgradeCost(id);
+    this.state.seals -= cost;
+    this.state.metaUpgrades[id] += 1;
+    this.emitChange();
+    return true;
+  }
+
+  formatMetaEffect(meta, level) {
+    switch (meta.id) {
+      case 'capital_depart': {
+        const amounts = [0, 75, 350, 1600, 7500, 32000, 140000];
+        return `Capital de départ : ${formatNumber(amounts[level] || 140000, false)} Timbres`;
+      }
+      case 'clients_habitues':
+        return `Publicité niv. ${level} au départ`;
+      case 'tampon_occasion':
+        return `Taille du tampon niv. ${level} au départ`;
+      case 'bras_rechange':
+        return `Bras automatique niv. ${level} au départ`;
+      case 'negociation_taxe':
+        return `Valeur des timbres ×${(1.32 ** level).toFixed(2).replace('.', ',')}`;
+      case 'maitrise_poignet':
+        return `Valeur en frappe manuelle +${level * 80} %`;
+      case 'combo_renforce':
+        return `Bonus de combo +${level * 18} %`;
+      case 'un_peu_repit':
+        return `Délai du combo +${(level * 0.8).toFixed(1).replace('.', ',')} s`;
+      case 'reservoir_fievre':
+        return `Charge +${level * 30} % · Fièvre +${level * 3} s`;
+      case 'aspiration_gloups':
+        return `8 coups rapides : aspire la file (${12 + level * 6} s)`;
+      case 'entree_groupe': {
+        const idx = Math.min(GROUP_STEPS.length - 1, level);
+        return `1 silhouette = ${formatNumber(GROUP_STEPS[idx], false)} personnes`;
+      }
+      case 'lignes_bus':
+        return `Intervalle -${Math.round((1 - 0.8 ** level) * 100)} % · passagers +${level * 75} %`;
+      case 'invitations_vip':
+        return `Gains VIP ×${(1.5 ** level).toFixed(2).replace('.', ',')} · fréquence accrue`;
+      case 'permis_agrandissement':
+        return `Limite d'amélioration +${level * 4} niveaux`;
+      case 'projet_planetaire': {
+        const idx = Math.min(PLANETARY_MULT.length - 1, level);
+        return `Méga-dossiers · valeur ×${(1 + level * 1.5).toFixed(1).replace('.', ',')} · foule ×${PLANETARY_MULT[idx]}`;
+      }
+      case 'validation_lot':
+        return 'Achats en continu en maintenant le bouton';
+      case 'secretariat_auto':
+        return "Achat auto de l'amélioration la moins chère (C)";
+      case 'redevances_brevet':
+        return `Sceaux de réforme +${level * 40} %`;
+      case 'livraison_lourde':
+        return `Toutes les 90 s : convoi blindé jackpot ×${1 + level}`;
+      case 'relance_decret':
+        return `+${level} relance${level > 1 ? 's' : ''} de décret par réforme`;
+      default:
+        return '';
+    }
+  }
+
+  getReformThreshold() {
+    const { peoplePerEntity } = this.computeStats();
+    const visualNeeded = Math.round(
+      450 * (1.16 ** Math.min(8, this.state.reforms)) + Math.max(0, this.state.reforms - 8) * 180
+    );
+    return Math.max(
+      this.data.constants.reformThresholdEntries,
+      Math.round(visualNeeded * Math.pow(peoplePerEntity, 0.72))
+    );
+  }
+
+  calculatePendingSeals() {
+    const threshold = this.getReformThreshold();
+    if (this.state.runEntries < threshold) return 0;
+    const { sealsMult } = this.computeStats();
+    const overRatio = this.state.runEntries / threshold;
+    const reformScale = 1 + this.state.reforms * 0.55 + Math.pow(this.state.reforms, 1.35) * 0.45;
+    const wealthBonus = 1 + Math.log10(1 + Math.max(0, this.state.runCurrencyEarned) / 1000) * 0.28;
+    const raw = 22 * Math.pow(overRatio, 0.72) * reformScale * wealthBonus * sealsMult;
+    return Math.max(this.data.constants.reformThresholdSeals, Math.floor(raw));
+  }
+
+  canReform() {
+    return this.calculatePendingSeals() >= this.data.constants.reformThresholdSeals;
+  }
+
+  drawDecreeChoices(excludeIds = []) {
+    const rarityWeight = { common: 1.0, rare: 0.68, ministerial: 0.4 };
+    const pool = this.data.decrees.map((d) => ({
+      decree: d,
+      score:
+        Math.random() /
+        (rarityWeight[d.rarity] || 1) /
+        (this.getDecreeLevel(d.id) === 0 ? 1.5 : 1) *
+        (excludeIds.includes(d.id) ? 2.4 : 1)
+    }));
+    pool.sort((a, b) => a.score - b.score);
+    return pool.slice(0, 3).map((item) => item.decree);
+  }
+
+  getOrCreatePendingDecrees() {
+    if (
+      !Array.isArray(this.state.pendingDecreeIds) ||
+      this.state.pendingDecreeIds.length !== 3 ||
+      this.state.pendingDecreeIds.some((id) => !this.decreeMap.has(id))
+    ) {
+      const drawn = this.drawDecreeChoices();
+      this.state.pendingDecreeIds = drawn.map((d) => d.id);
+      this.state.pendingRerollsLeft = this.computeStats().maxRerolls;
+      this.save();
+    } else if (this.state.pendingRerollsLeft === null || this.state.pendingRerollsLeft === undefined) {
+      this.state.pendingRerollsLeft = this.computeStats().maxRerolls;
+      this.save();
+    }
+    return this.state.pendingDecreeIds.map((id) => this.decreeMap.get(id));
+  }
+
+  rerollPendingDecrees() {
+    if (!this.state.pendingRerollsLeft || this.state.pendingRerollsLeft <= 0) {
+      return this.getOrCreatePendingDecrees();
+    }
+    this.state.pendingRerollsLeft -= 1;
+    const drawn = this.drawDecreeChoices(this.state.pendingDecreeIds);
+    this.state.pendingDecreeIds = drawn.map((d) => d.id);
+    this.save();
+    return drawn;
+  }
+
+  applyReform(decreeId) {
+    const gained = this.calculatePendingSeals();
+    this.state.seals += gained;
+    this.state.reforms += 1;
+    if (decreeId && this.decreeMap.has(decreeId)) {
+      this.state.signedDecrees[decreeId] = (this.state.signedDecrees[decreeId] || 0) + 1;
+      if (!this.state.priorityDecreeId || !this.state.signedDecrees[this.state.priorityDecreeId]) {
+        this.state.priorityDecreeId = decreeId;
+      }
+    }
+
+    const durationSec = Math.max(1, Math.round((Date.now() - (this.state.runStartedAt || Date.now())) / 1000));
+    this.state.runHistory.unshift({
+      reform: this.state.reforms,
+      durationSec,
+      entries: this.state.runEntries,
+      sealsGained: gained,
+      eraShort: this.getCurrentEra().shortName
+    });
+    if (this.state.runHistory.length > 8) {
+      this.state.runHistory.length = 8;
+    }
+
+    this.state.pendingDecreeIds = [];
+    this.state.pendingRerollsLeft = null;
+    this.checkAchievements();
+    this.save();
+    this.emitChange();
+    return gained;
+  }
+
+  startNextRun() {
+    const amounts = [0, 75, 350, 1600, 7500, 32000, 140000];
+    const startCap = amounts[this.getMetaLevel('capital_depart')] || 0;
+
+    for (const upg of this.data.runUpgrades) {
+      this.state.runUpgrades[upg.id] = 0;
+    }
+    this.state.runUpgrades.publicite = this.getMetaLevel('clients_habitues');
+    this.state.runUpgrades.taille = this.getMetaLevel('tampon_occasion');
+    this.state.runUpgrades.auto = this.getMetaLevel('bras_rechange');
+
+    this.state.currency = startCap;
+    this.state.runCurrencyEarned = 0;
+    this.state.runEntries = 0;
+    this.state.pendingDecreeIds = [];
+    this.state.pendingRerollsLeft = null;
+    this.state.runStartedAt = Date.now();
+    this.state.incomeBySource = { manual: 0, auto: 0, events: 0, fraud: 0 };
+    this.buffs = this.createDefaultBuffs();
+    this.save();
+    this.emitChange();
+  }
+
+  recordIncomeSource(source, amount) {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    if (this.state.incomeBySource[source] !== undefined) {
+      this.state.incomeBySource[source] += amount;
+    }
+  }
+
+  checkEraPromotion() {
+    let targetIdx = 0;
+    for (let i = 0; i < this.data.eras.length; i += 1) {
+      if (this.state.lifetimeEntries >= this.data.eras[i].threshold) {
+        targetIdx = i;
+      }
+    }
+    if (targetIdx > this.state.currentEraIndex) {
+      this.state.currentEraIndex = targetIdx;
+      return this.data.eras[targetIdx];
+    }
+    return null;
+  }
+
+  getAchievementMetricValue(metric) {
+    if (metric === 'bestCombo') return this.state.bestCombo;
+    if (metric === 'reforms') return this.state.reforms;
+    if (metric === 'currentEraIndex') return this.state.currentEraIndex;
+    if (metric === 'uniqueDecrees') return Object.keys(this.state.signedDecrees).length;
+    return this.state.statsTracker[metric] || 0;
+  }
+
+  checkAchievements() {
+    const newlyUnlocked = [];
+    for (const ach of this.data.achievements) {
+      if (this.state.unlockedAchievements.includes(ach.id)) continue;
+      if (this.getAchievementMetricValue(ach.metric) >= ach.target) {
+        this.state.unlockedAchievements.push(ach.id);
+        this.state.seals += ach.bonusSeals;
+        this.state.unreadAchievements += 1;
+        newlyUnlocked.push(ach);
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  recordValidation(count, earnedCurrency, source = 'manual') {
+    this.state.currency += earnedCurrency;
+    this.state.runCurrencyEarned += earnedCurrency;
+    this.state.runEntries += count;
+    this.state.lifetimeEntries += count;
+    this.recordIncomeSource(source, earnedCurrency);
+
+    const unlockedMilestones = [];
+    for (const milestone of this.data.milestones) {
+      if (
+        this.state.lifetimeEntries >= milestone.threshold &&
+        !this.state.reachedMilestones.includes(milestone.id)
+      ) {
+        this.state.reachedMilestones.push(milestone.id);
+        this.state.seals += milestone.bonusSeals;
+        unlockedMilestones.push(milestone);
+      }
+    }
+
+    const promotedEra = this.checkEraPromotion();
+    const unlockedAchievements = this.checkAchievements();
+    return { unlockedMilestones, promotedEra, unlockedAchievements };
+  }
+
+  getMilestoneProgress() {
+    let current = null;
+    let next = null;
+    for (const milestone of this.data.milestones) {
+      if (this.state.lifetimeEntries >= milestone.threshold) {
+        current = milestone;
+      } else if (!next) {
+        next = milestone;
+      }
+    }
+    const prevFloor = current ? current.threshold : 0;
+    const nextCeiling = next ? next.threshold : this.data.constants.worldPopulation;
+    const ratio = next
+      ? Math.min(1, Math.max(0, (this.state.lifetimeEntries - prevFloor) / (nextCeiling - prevFloor)))
+      : 1;
+    return { current, next, ratio };
+  }
+
+  tryAutoBuy() {
+    if (!this.getMetaLevel('secretariat_auto') || !this.state.settings.autoBuyEnabled) {
+      return null;
+    }
+    let cheapestId = null;
+    let cheapestCost = Infinity;
+    for (const upg of this.data.runUpgrades) {
+      const lvl = this.getRunLevel(upg.id);
+      if (lvl >= this.getUpgradeMaxLevel(upg.id)) continue;
+      const cost = this.getRunUpgradeCost(upg.id);
+      if (cost <= this.state.currency && cost < cheapestCost) {
+        cheapestCost = cost;
+        cheapestId = upg.id;
+      }
+    }
+    if (cheapestId && this.buyRunUpgrade(cheapestId, '1')) {
+      return cheapestId;
+    }
+    return null;
+  }
+
+  save() {
+    this.state.lastSavedAt = Date.now();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      return this.applyLoadedObject(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  sanitizeNumber(val, fallback = 0, min = 0, max = Number.MAX_SAFE_INTEGER) {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+    return Math.min(max, Math.max(min, val));
+  }
+
+  applyLoadedObject(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const base = this.createDefaultState();
+    const oldSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+
+    let sfxVol = this.sanitizeNumber(oldSettings.sfxVolume, 0.75, 0, 1);
+    let musVol = this.sanitizeNumber(oldSettings.musicVolume, 0.45, 0, 1);
+    if (typeof oldSettings.soundEnabled === 'boolean' && oldSettings.sfxVolume === undefined) {
+      sfxVol = oldSettings.soundEnabled ? 0.75 : 0;
+      musVol = oldSettings.soundEnabled ? 0.45 : 0;
+    }
+
+    const cleanRunUpgrades = { ...base.runUpgrades };
+    if (parsed.runUpgrades && typeof parsed.runUpgrades === 'object') {
+      for (const upg of this.data.runUpgrades) {
+        cleanRunUpgrades[upg.id] = Math.floor(this.sanitizeNumber(parsed.runUpgrades[upg.id], 0, 0, 999));
+      }
+    }
+
+    const cleanMetaUpgrades = { ...base.metaUpgrades };
+    if (parsed.metaUpgrades && typeof parsed.metaUpgrades === 'object') {
+      for (const [id, meta] of this.metaMap) {
+        cleanMetaUpgrades[id] = Math.floor(this.sanitizeNumber(parsed.metaUpgrades[id], 0, 0, meta.maxLevel));
+      }
+    }
+
+    const cleanDecrees = {};
+    if (parsed.signedDecrees && typeof parsed.signedDecrees === 'object') {
+      for (const [id, lvl] of Object.entries(parsed.signedDecrees)) {
+        if (this.decreeMap.has(id)) {
+          const cleanLvl = Math.floor(this.sanitizeNumber(lvl, 0, 0, 99));
+          if (cleanLvl > 0) cleanDecrees[id] = cleanLvl;
+        }
+      }
+    }
+
+    const cleanStats = { ...base.statsTracker };
+    if (parsed.statsTracker && typeof parsed.statsTracker === 'object') {
+      for (const key of Object.keys(base.statsTracker)) {
+        cleanStats[key] = this.sanitizeNumber(parsed.statsTracker[key], 0, 0);
+      }
+    }
+
+    const cleanIncome = { ...base.incomeBySource };
+    if (parsed.incomeBySource && typeof parsed.incomeBySource === 'object') {
+      for (const key of Object.keys(base.incomeBySource)) {
+        cleanIncome[key] = this.sanitizeNumber(parsed.incomeBySource[key], 0, 0);
+      }
+    }
+
+    const cleanDaily = this.createDefaultDailyProgress(base.dailyProgress.date);
+    if (
+      parsed.dailyProgress &&
+      typeof parsed.dailyProgress === 'object' &&
+      parsed.dailyProgress.date === base.dailyProgress.date
+    ) {
+      for (const metric of DAILY_METRICS) {
+        const maxCap = metric === 'bestCombo' || metric === 'totalStamps' ? Number.MAX_SAFE_INTEGER : 9999;
+        cleanDaily[metric] = Math.floor(this.sanitizeNumber(parsed.dailyProgress[metric], 0, 0, maxCap));
+      }
+    }
+
+    const signedKeys = Object.keys(cleanDecrees);
+    const cleanPriorityDecreeId =
+      typeof parsed.priorityDecreeId === 'string' && cleanDecrees[parsed.priorityDecreeId] > 0
+        ? parsed.priorityDecreeId
+        : signedKeys[0] || null;
+
+    this.state = {
+      ...base,
+      version: 8,
+      currency: this.sanitizeNumber(parsed.currency, 0, 0),
+      runCurrencyEarned: this.sanitizeNumber(parsed.runCurrencyEarned, 0, 0),
+      runEntries: Math.floor(this.sanitizeNumber(parsed.runEntries, 0, 0)),
+      lifetimeEntries: Math.floor(this.sanitizeNumber(parsed.lifetimeEntries, 0, 0)),
+      seals: Math.floor(this.sanitizeNumber(parsed.seals, 0, 0)),
+      reforms: Math.floor(this.sanitizeNumber(parsed.reforms, 0, 0)),
+      bestCombo: Math.floor(this.sanitizeNumber(parsed.bestCombo, 0, 0)),
+      currentEraIndex: Math.floor(this.sanitizeNumber(parsed.currentEraIndex, 0, 0, this.data.eras.length - 1)),
+      buyMode: ['1', '10', 'max'].includes(parsed.buyMode) ? parsed.buyMode : '1',
+      posture: VALID_POSTURES.includes(parsed.posture) ? parsed.posture : 'standard',
+      doctrine: VALID_DOCTRINES.includes(parsed.doctrine) ? parsed.doctrine : 'equilibre',
+      ascensionLevel: Math.floor(this.sanitizeNumber(parsed.ascensionLevel, 0, 0, 99)),
+      dailyClaimedDate: typeof parsed.dailyClaimedDate === 'string' ? parsed.dailyClaimedDate : '',
+      dailyProgress: cleanDaily,
+      onboardingStep: Math.floor(this.sanitizeNumber(parsed.onboardingStep, 0, 0, 3)),
+      seenImpostorIntro: Boolean(parsed.seenImpostorIntro),
+      seenBossIntro: Boolean(parsed.seenBossIntro),
+      runUpgrades: cleanRunUpgrades,
+      metaUpgrades: cleanMetaUpgrades,
+      signedDecrees: cleanDecrees,
+      priorityDecreeId: cleanPriorityDecreeId,
+      pendingDecreeIds: Array.isArray(parsed.pendingDecreeIds)
+        ? parsed.pendingDecreeIds.filter((id) => this.decreeMap.has(id)).slice(0, 3)
+        : [],
+      pendingRerollsLeft:
+        typeof parsed.pendingRerollsLeft === 'number' && Number.isFinite(parsed.pendingRerollsLeft)
+          ? Math.max(0, Math.floor(parsed.pendingRerollsLeft))
+          : null,
+      runStartedAt: this.sanitizeNumber(parsed.runStartedAt, Date.now(), 0),
+      runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 8) : [],
+      incomeBySource: cleanIncome,
+      reachedMilestones: Array.isArray(parsed.reachedMilestones) ? parsed.reachedMilestones : [],
+      unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+      unreadAchievements: Math.floor(this.sanitizeNumber(parsed.unreadAchievements, 0, 0)),
+      victoryDismissed: Boolean(parsed.victoryDismissed),
+      statsTracker: cleanStats,
+      settings: {
+        sfxVolume: sfxVol,
+        musicVolume: musVol,
+        reducedMotion: Boolean(oldSettings.reducedMotion),
+        autoBuyEnabled: Boolean(oldSettings.autoBuyEnabled)
+      },
+      lastSavedAt: this.sanitizeNumber(parsed.lastSavedAt, Date.now(), 0)
+    };
+    this.checkEraPromotion();
+    return this.computeOfflineGains();
+  }
+
+  computeOfflineGains() {
+    const now = Date.now();
+    const elapsedSec = Math.min(8 * 3600, Math.max(0, (now - (this.state.lastSavedAt || now)) / 1000));
+    const stats = this.computeStats();
+    if (elapsedSec < 30 || stats.autoArmsCount === 0) return null;
+    const estHitsPerSec = Math.min(6, (stats.autoArmsCount / stats.autoInterval) * 1.6);
+    const entries = Math.floor(estHitsPerSec * elapsedSec * stats.peoplePerEntity * 0.45);
+    const currency = Math.floor(estHitsPerSec * elapsedSec * stats.baseEntityValue * 0.45);
+    if (entries <= 0 && currency <= 0) return null;
+    this.recordValidation(entries, currency, 'auto');
+    this.save();
+    return { elapsedSec, entries, currency };
+  }
+
+  exportSaveJson() {
+    this.save();
+    return JSON.stringify(this.state, null, 2);
+  }
+
+  importSaveJson(raw) {
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      typeof parsed.currency !== 'number' ||
+      !Number.isFinite(parsed.currency) ||
+      parsed.currency < 0
+    ) {
+      throw new Error('Format JSON invalide');
+    }
+    this.applyLoadedObject(parsed);
+    this.buffs = this.createDefaultBuffs();
+    this.save();
+    this.emitChange();
+  }
+
+  hardReset() {
+    localStorage.removeItem(STORAGE_KEY);
+    this.state = this.createDefaultState();
+    this.buffs = this.createDefaultBuffs();
+    this.save();
+    this.emitChange();
+  }
+}

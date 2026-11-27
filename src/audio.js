@@ -1,0 +1,593 @@
+const PENTATONIC_TWO_OCTAVES = [
+  261.63, 293.66, 329.63, 392.0, 440.0,
+  523.25, 587.33, 659.25, 783.99, 880.0,
+  1046.5, 1174.66, 1318.51, 1567.98, 1760.0
+];
+
+const ERA_THEMES = [
+  {
+    bpmBonus: 0,
+    wave: 'triangle',
+    leadWave: 'sine',
+    hatFreq: 6400,
+    bass: [130.81, 130.81, 164.81, 196.0, 146.83, 146.83, 196.0, 220.0],
+    lead: [523.25, 659.25, 783.99, 659.25, 587.33, 783.99, 880.0, 1046.5]
+  },
+  {
+    bpmBonus: 4,
+    wave: 'triangle',
+    leadWave: 'triangle',
+    hatFreq: 5800,
+    bass: [146.83, 146.83, 174.61, 220.0, 130.81, 130.81, 196.0, 220.0],
+    lead: [587.33, 698.46, 880.0, 698.46, 523.25, 698.46, 880.0, 1174.66]
+  },
+  {
+    bpmBonus: 6,
+    wave: 'sawtooth',
+    leadWave: 'triangle',
+    hatFreq: 5000,
+    bass: [110.0, 110.0, 130.81, 164.81, 98.0, 98.0, 146.83, 164.81],
+    lead: [440.0, 523.25, 659.25, 783.99, 587.33, 659.25, 880.0, 987.77]
+  },
+  {
+    bpmBonus: 10,
+    wave: 'sawtooth',
+    leadWave: 'square',
+    hatFreq: 4600,
+    bass: [130.81, 196.0, 146.83, 220.0, 164.81, 246.94, 196.0, 261.63],
+    lead: [523.25, 783.99, 659.25, 987.77, 783.99, 1046.5, 880.0, 1318.51]
+  },
+  {
+    bpmBonus: 14,
+    wave: 'sawtooth',
+    leadWave: 'sine',
+    hatFreq: 5400,
+    bass: [130.81, 196.0, 261.63, 196.0, 146.83, 220.0, 293.66, 220.0],
+    lead: [659.25, 987.77, 1318.51, 987.77, 783.99, 1174.66, 1567.98, 1760.0]
+  }
+];
+
+/**
+ * Procedural Web Audio synthesizer with separate SFX/Music buses, Era themes, and tab suspension.
+ */
+export class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.sfxGain = null;
+    this.musicGain = null;
+    this.noiseBuffer = null;
+    this.sfxVolume = 0.75;
+    this.musicVolume = 0.45;
+    this.lastAutoSoundTime = 0;
+    this.lastChargeTickTime = 0;
+    this.musicAccumulator = 0;
+    this.musicStep = 0;
+  }
+
+  setSfxVolume(vol) {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.75, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  setMusicVolume(vol) {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.35, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        return;
+      }
+      this.ctx = new AudioCtx();
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -12;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 5;
+      compressor.connect(this.ctx.destination);
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.sfxVolume * 0.75;
+      this.sfxGain.connect(compressor);
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.musicVolume * 0.35;
+      this.musicGain.connect(compressor);
+
+      const length = Math.floor(this.ctx.sampleRate * 0.14);
+      this.noiseBuffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < length; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  isReady() {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  /**
+   * Suspend or resume Web Audio cleanly when browser tab visibility changes.
+   */
+  setTabHidden(hidden) {
+    if (!this.ctx) return;
+    if (hidden && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    } else if (!hidden && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  /**
+   * Drive reactive procedural office rhythm that evolves with combo, Fever Mode, and Era index.
+   */
+  tickMusic(dt, combo, feverActive, activeArms, paused, eraIndex = 0) {
+    if (paused || this.musicVolume <= 0.01 || !this.isReady() || !this.musicGain) {
+      return;
+    }
+    if (!feverActive && combo <= 0 && activeArms <= 0) {
+      return;
+    }
+
+    const theme = ERA_THEMES[Math.min(ERA_THEMES.length - 1, Math.max(0, eraIndex))];
+    const baseBpm = feverActive ? 142 : combo >= 60 ? 118 : 96;
+    const bpm = baseBpm + theme.bpmBonus;
+    const stepDur = 60 / bpm / 2;
+    this.musicAccumulator += dt;
+    if (this.musicAccumulator < stepDur) {
+      return;
+    }
+    this.musicAccumulator -= stepDur;
+
+    const now = this.ctx.currentTime;
+    const step = this.musicStep % 8;
+    this.musicStep += 1;
+
+    if (this.noiseBuffer && (feverActive || step % 2 === 1 || combo >= 20)) {
+      const hat = this.ctx.createBufferSource();
+      hat.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = feverActive ? Math.max(4200, theme.hatFreq - 800) : theme.hatFreq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(feverActive ? 0.14 : 0.055, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+      hat.connect(hp);
+      hp.connect(g);
+      g.connect(this.musicGain);
+      hat.start(now);
+      hat.stop(now + 0.04);
+    }
+
+    if (step === 0 || step === 4 || (feverActive && step === 6)) {
+      const kick = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(feverActive ? 128 : 95 + eraIndex * 4, now);
+      kick.frequency.exponentialRampToValueAtTime(38, now + 0.09);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(feverActive ? 0.4 : 0.18, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      kick.connect(g);
+      g.connect(this.musicGain);
+      kick.start(now);
+      kick.stop(now + 0.12);
+    }
+
+    if (feverActive || combo >= 25) {
+      const bass = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const bg = this.ctx.createGain();
+      bass.type = theme.wave;
+      bass.frequency.setValueAtTime(theme.bass[step], now);
+      filter.type = 'lowpass';
+      filter.frequency.value = eraIndex >= 3 ? 950 : 680;
+      bg.gain.setValueAtTime(0.001, now);
+      bg.gain.linearRampToValueAtTime(feverActive ? 0.22 : 0.09, now + 0.008);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.9);
+      bass.connect(filter);
+      filter.connect(bg);
+      bg.connect(this.musicGain);
+      bass.start(now);
+      bass.stop(now + stepDur);
+    }
+
+    if (feverActive) {
+      const lead = this.ctx.createOscillator();
+      const lpf = this.ctx.createBiquadFilter();
+      const lg = this.ctx.createGain();
+      lead.type = theme.leadWave;
+      lead.frequency.setValueAtTime(theme.lead[step], now);
+      lpf.type = 'lowpass';
+      lpf.frequency.value = eraIndex >= 3 ? 2200 : 1800;
+      lg.gain.setValueAtTime(0.001, now);
+      lg.gain.linearRampToValueAtTime(0.14, now + 0.008);
+      lg.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 0.85);
+      lead.connect(lpf);
+      lpf.connect(lg);
+      lg.connect(this.musicGain);
+      lead.start(now);
+      lead.stop(now + stepDur);
+    }
+  }
+
+  playStamp({ combo = 0, isCrit = false, isSeismic = false, isAuto = false, hitCount = 1 } = {}) {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const nowMs = performance.now();
+    if (isAuto) {
+      if (nowMs - this.lastAutoSoundTime < 75) {
+        return;
+      }
+      this.lastAutoSoundTime = nowMs;
+    }
+
+    const now = this.ctx.currentTime;
+    const gainScale = isAuto ? 0.26 : isSeismic ? 1.0 : 0.8;
+    const jitter = (Math.random() - 0.5) * 10;
+
+    // Layer 1: Sub-bass desk thud
+    const subOsc = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    subOsc.type = 'triangle';
+    subOsc.frequency.setValueAtTime((isSeismic ? 168 : isCrit ? 152 : 134) + jitter, now);
+    subOsc.frequency.exponentialRampToValueAtTime(isSeismic ? 26 : 34, now + (isSeismic ? 0.17 : 0.085));
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.65 * gainScale, now + 0.004);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + (isSeismic ? 0.19 : 0.095));
+    subOsc.connect(subGain);
+    subGain.connect(this.sfxGain);
+    subOsc.start(now);
+    subOsc.stop(now + 0.21);
+
+    // Layer 2: Resonant wood housing clack
+    if (this.noiseBuffer) {
+      const clack = this.ctx.createBufferSource();
+      clack.buffer = this.noiseBuffer;
+      const bandpass = this.ctx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.setValueAtTime(isCrit ? 1050 : 820, now);
+      bandpass.frequency.exponentialRampToValueAtTime(220, now + 0.055);
+      bandpass.Q.value = 2.6;
+      const clackGain = this.ctx.createGain();
+      clackGain.gain.setValueAtTime(0.001, now);
+      clackGain.gain.linearRampToValueAtTime(0.45 * gainScale, now + 0.002);
+      clackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      clack.connect(bandpass);
+      bandpass.connect(clackGain);
+      clackGain.connect(this.sfxGain);
+      clack.start(now);
+      clack.stop(now + 0.07);
+
+      if (!isAuto) {
+        const snap = this.ctx.createBufferSource();
+        snap.buffer = this.noiseBuffer;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2600, now);
+        const snapGain = this.ctx.createGain();
+        snapGain.gain.setValueAtTime(0.001, now + 0.018);
+        snapGain.gain.linearRampToValueAtTime(0.18 * gainScale, now + 0.024);
+        snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        snap.connect(hp);
+        hp.connect(snapGain);
+        snapGain.connect(this.sfxGain);
+        snap.start(now);
+        snap.stop(now + 0.08);
+      }
+    }
+
+    // Layer 3: 2-octave ascending pentatonic chime
+    if (hitCount > 0 && (!isAuto || Math.random() < 0.3)) {
+      const idx = Math.min(PENTATONIC_TWO_OCTAVES.length - 1, Math.floor(combo / 3) % PENTATONIC_TWO_OCTAVES.length);
+      const chime = this.ctx.createOscillator();
+      const chimeGain = this.ctx.createGain();
+      chime.type = isCrit ? 'sine' : 'triangle';
+      chime.frequency.setValueAtTime(PENTATONIC_TWO_OCTAVES[idx] * (isCrit ? 1.25 : 1), now + 0.01);
+      chimeGain.gain.setValueAtTime(0.001, now + 0.01);
+      chimeGain.gain.linearRampToValueAtTime((isAuto ? 0.05 : 0.13) * (isCrit ? 1.3 : 1), now + 0.018);
+      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.22 : 0.12));
+      chime.connect(chimeGain);
+      chimeGain.connect(this.sfxGain);
+      chime.start(now + 0.01);
+      chime.stop(now + 0.24);
+    }
+  }
+
+  playSeismicChargeTick(progress) {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs - this.lastChargeTickTime < 75) {
+      return;
+    }
+    this.lastChargeTickTime = nowMs;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(180 + progress * 340, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.07, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  playReject(caughtFraud) {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(caughtFraud ? 220 : 120, now);
+    osc.frequency.exponentialRampToValueAtTime(caughtFraud ? 440 : 72, now + 0.12);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1200;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    if (caughtFraud) {
+      [783.99, 1046.5].forEach((freq, idx) => {
+        const bell = this.ctx.createOscillator();
+        const bg = this.ctx.createGain();
+        const t = now + 0.04 + idx * 0.05;
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(freq, t);
+        bg.gain.setValueAtTime(0.001, t);
+        bg.gain.linearRampToValueAtTime(0.18, t + 0.008);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        bell.connect(bg);
+        bg.connect(this.sfxGain);
+        bell.start(t);
+        bell.stop(t + 0.27);
+      });
+    }
+  }
+
+  playErrorTap() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.11);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  playComboBreak() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.12, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
+  playBusHorn() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [0, 0.1].forEach((offset) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const t = now + offset;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(245, t);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 680;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    });
+  }
+
+  playVipChime() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [880, 1174.66, 1567.98].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const t = now + idx * 0.035;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
+  }
+
+  playNova() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(190, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.42);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1800, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.4);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.45, now + 0.012);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    sub.connect(lp);
+    lp.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.46);
+  }
+
+  playBuy(pitchBoost = 0) {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    const base = 440 * 2 ** (pitchBoost / 12);
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.07);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  playFeverStart() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.38);
+    });
+  }
+
+  playEventBell() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [880, 1318.5].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+  }
+
+  playReform() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  /**
+   * Play triumphant ascending 5-note promotion fanfare on Era advancement.
+   */
+  playEraFanfare() {
+    if (this.sfxVolume <= 0.01 || !this.isReady() || !this.sfxGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    [392.0, 493.88, 587.33, 783.99, 1046.5].forEach((freq, idx) => {
+      const t = now + idx * 0.07;
+      const dur = idx === 4 ? 0.55 : 0.32;
+      for (const [type, mult, peak] of [
+        ['triangle', 1, 0.16],
+        ['sine', 2, 0.07]
+      ]) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq * mult, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(peak, t + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(t);
+        osc.stop(t + dur + 0.03);
+      }
+    });
+  }
+}
