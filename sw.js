@@ -1,9 +1,11 @@
-const CACHE_NAME = 'tampon-total-v17';
+const CACHE_NAME = 'tampon-total-v18';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
+  './icon.svg',
+  './icon-monochrome.svg',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './data/game-data.json',

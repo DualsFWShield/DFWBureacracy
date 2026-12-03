@@ -1,0 +1,8 @@
+{
+  "appId": "be.dualsfwshield.dfwbureacracy",
+  "appName": "DFWBureacracy",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
