@@ -3,6 +3,7 @@ import { GameRenderer } from './renderer.js';
 import { GameSimulation } from './simulation.js';
 import { GameStateManager } from './state.js';
 import { UIController } from './ui.js';
+import { startBureacracyWidgetSync } from './widget-sync.js';
 
 async function bootstrapGame() {
   if ('serviceWorker' in navigator) {
@@ -17,6 +18,7 @@ async function bootstrapGame() {
 
   const canvas = document.getElementById('game-canvas');
   const stateManager = new GameStateManager(gameData);
+  startBureacracyWidgetSync(stateManager);
   const soundEngine = new SoundEngine();
 
   let uiController = null;
